@@ -1,0 +1,10 @@
+schema: 1
+task: 0001
+label: sweep
+command: sh tests/sweep.sh
+exit_code: 0
+started: 2026-12-10T17:36:09+01:00
+ended: 2026-12-10T17:36:10+01:00
+duration_seconds: 1
+host: workstation
+platform: Linux 6.12.4 x86_64

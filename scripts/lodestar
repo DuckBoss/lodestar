@@ -1,0 +1,829 @@
+#!/bin/sh
+# lodestar — language-agnostic development harness CLI.
+# POSIX sh; python3 helpers used when available (unless LODESTAR_SKIP_PYTHON=1).
+# On-disk contract: docs/conventions.md.
+
+set -eu
+
+SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+HARNESS_DIR=$(CDPATH= cd -- "$SELF_DIR/.." && pwd -P)
+TEMPLATE_DIR="$HARNESS_DIR/templates"
+HELPERS_DIR="$SELF_DIR/helpers"
+
+PROGNAME=lodestar
+
+# ---------------------------------------------------------------- helpers ---
+
+die()  { printf '%s: %s\n' "$PROGNAME" "$*" >&2; exit 1; }
+warn() { printf '%s: %s\n' "$PROGNAME" "$*" >&2; }
+info() { printf '[lodestar] %s\n' "$*" >&2; }
+
+now() {
+    # RFC3339 local with colonized offset: 2026-12-11T14:20:01+01:00
+    date +%Y-%m-%dT%H:%M:%S%z | sed 's/\([+-][0-9][0-9]\)\([0-9][0-9]\)$/\1:\2/'
+}
+
+have_python() {
+    [ "${LODESTAR_SKIP_PYTHON:-0}" != "1" ] && command -v python3 >/dev/null 2>&1
+}
+
+slugify() {
+    printf '%s' "$1" \
+        | tr '[:upper:]' '[:lower:]' \
+        | sed -e 's/[^a-z0-9]\+/-/g' -e 's/^-\+//' -e 's/-\+$//' \
+        | cut -c1-48
+}
+
+# escape for sed replacement, '|' used as delimiter throughout
+esc_sed() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
+
+# state.yaml: flat "key: value" lines.
+# state_get <file> <key> → prints value (may be empty)
+state_get() {
+    grep -m1 "^$2:" "$1" 2>/dev/null | tail -n1 | sed 's/^[^:]*:[[:space:]]*//' || true
+}
+
+# state_set <file> <key> <value>   (empty value deletes the key)
+state_set() {
+    f=$1 k=$2 v=${3:-}
+    tmp="$f.tmp$$"
+    v="$v" awk -v k="$k" '
+        ENVIRON["v"] != "" && $0 ~ "^"k":" { print k ": " ENVIRON["v"]; done = 1; next }
+        ENVIRON["v"] == "" && $0 ~ "^"k":" { done = 1; next }
+        { print }
+        END { if (!done && ENVIRON["v"] != "") print k ": " ENVIRON["v"] }
+    ' "$f" > "$tmp" && mv "$tmp" "$f"
+}
+
+# gate_block_status <file> <gate>  → prints block status or nothing
+gate_block_status() {
+    awk -v g="lodestar:gate:$2" '
+        $0 == "<!-- " g " -->" { in_block = 1; next }
+        $0 == "<!-- /" g " -->" { in_block = 0; next }
+        in_block && $1 == "status:" { sub(/^status:[ ]*/, ""); print; exit }
+    ' "$1" 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------- root/task --
+
+# Root = directory containing .lodestar/. LODESTAR_ROOT wins; else search up.
+find_root() {
+    if [ -n "${LODESTAR_ROOT:-}" ]; then
+        [ -d "${LODESTAR_ROOT%/}/.lodestar" ] || die "LODESTAR_ROOT=$LODESTAR_ROOT has no .lodestar/"
+        printf '%s\n' "${LODESTAR_ROOT%/}"
+        return 0
+    fi
+    d=$(pwd -P)
+    while :; do
+        if [ -d "$d/.lodestar" ]; then printf '%s\n' "$d"; return 0; fi
+        if [ "$d" = "/" ]; then return 1; fi
+        d=$(dirname "$d")
+    done
+}
+
+root_or_die() {
+    find_root || die "no .lodestar/ found (searching upward). Run 'lodestar onboard <repo-root>' first, or set LODESTAR_ROOT."
+}
+
+# find_task_dir <root> <id-or-slug-prefix> → prints the task dir
+find_task_dir() {
+    for d in "$1/.lodestar/work"/*/; do
+        [ -d "$d" ] || continue
+        b=${d%/}; b=${b##*/}
+        [ "$b" = "$2" ] && { printf '%s\n' "${d%/}"; return 0; }
+        case "$b" in "$2"-*) printf '%s\n' "${d%/}"; return 0 ;; esac
+    done
+    return 1
+}
+
+# resolve_task <task-flag-or-empty> → prints task dir; dies if ambiguous
+resolve_task() {
+    rt_tflag=${1:-}
+    if [ -n "$rt_tflag" ]; then
+        find_task_dir "$LODESTAR_ROOT" "$rt_tflag" \
+            || die "no task matching '$rt_tflag' in .lodestar/work/"
+    elif [ -n "${LODESTAR_TASK:-}" ]; then
+        find_task_dir "$LODESTAR_ROOT" "$LODESTAR_TASK" \
+            || die "LODESTAR_TASK=$LODESTAR_TASK: no such task"
+    else
+        rt_n=0 rt_dir=""
+        for d in "$LODESTAR_ROOT/.lodestar/work"/*/; do
+            [ -d "$d" ] || continue
+            rt_n=$((rt_n + 1)); rt_dir=${d%/}
+        done
+        [ "$rt_n" -eq 1 ] || die "$rt_n active tasks — pass a task id or set LODESTAR_TASK (see 'lodestar status')"
+        printf '%s\n' "$rt_dir"
+    fi
+}
+
+journal_append() { # <task_dir> <heading> [line...]
+    jd="$1/journal.md"
+    [ -f "$jd" ] || return 0
+    ja_heading=$2
+    {
+        printf '\n## %s — %s\n' "$(now)" "$ja_heading"
+        shift 2
+        for ja_ln in "$@"; do printf -- '- %s\n' "$ja_ln"; done
+    } >> "$jd"
+}
+
+run_number() { # <run-dirname> → numeric part or empty
+    rn_b=${1%%-*}
+    case "$rn_b" in ''|*[!0-9]*) printf '' ;; *) printf '%s\n' "$(printf '%s' "$rn_b" | sed 's/^0*//')"; printf '' ;; esac
+}
+
+next_evidence_num() { # <task_dir> → prints zero-padded next NN
+    nmax=0
+    if [ -d "$1/evidence" ]; then
+        for d in "$1/evidence"/*/; do
+            [ -d "$d" ] || continue
+            b=${d%/}; b=${b##*/}
+            n=$(printf '%s' "${b%%-*}" | sed 's/^0*//')
+            case "$n" in ''|*[!0-9]*) continue ;; esac
+            [ "$n" -gt "$nmax" ] && nmax=$n
+        done
+    fi
+    printf '%02d\n' $((nmax + 1))
+}
+
+count_evidence_runs() { # <task_dir> → count
+    n=0
+    if [ -d "$1/evidence" ]; then
+        for d in "$1/evidence"/*/; do
+            [ -d "$d" ] || continue
+            b=${d%/}; b=${b##*/}
+            c=$(printf '%s' "${b%%-*}" | sed 's/^0*//')
+            case "$c" in ''|*[!0-9]*) continue ;; esac
+            n=$((n + 1))
+        done
+    fi
+    printf '%d\n' "$n"
+}
+
+phase_num() {
+    case "$1" in
+        propose) printf '1' ;; plan) printf '2' ;; implement) printf '3' ;;
+        verify) printf '4' ;; review) printf '5' ;;  merge) printf '6' ;;
+        *) printf '' ;;
+    esac
+}
+
+# ------------------------------------------------------------------- onboard ---
+
+cmd_onboard() {
+    [ $# -ge 1 ] || die "usage: lodestar onboard <repo-root>"
+    ob_root=$(cd "$1" && pwd -P) || die "cannot enter '$1'"
+    [ -d "$ob_root/.git" ] || warn "note: '$ob_root' is not a git repository (continuing)"
+
+    mkdir -p "$ob_root/.lodestar/state" "$ob_root/.lodestar/work" "$ob_root/.lodestar/archive"
+    ob_counter="$ob_root/.lodestar/state/counter"
+    [ -f "$ob_counter" ] || printf '0\n' > "$ob_counter"
+
+    # repo-relative path to the harness
+    if command -v python3 >/dev/null 2>&1; then
+        ob_rel=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' \
+                 "$HARNESS_DIR" "$ob_root" 2>/dev/null) || ob_rel="$HARNESS_DIR"
+    else
+        case "$HARNESS_DIR" in
+            "$ob_root"/*) ob_rel=${HARNESS_DIR#"$ob_root"/} ;;
+            *)            ob_rel="$HARNESS_DIR" ;;
+        esac
+    fi
+
+    ob_ptr=$(mktemp) || die "mktemp failed"
+    ob_rel=$(esc_sed "$ob_rel")
+    sed "s|vendor/lodestar/|$ob_rel/|g" "$TEMPLATE_DIR/consuming-repo/agents-pointer.md" > "$ob_ptr"
+    ob_block=$(cat "$ob_ptr"); rm -f "$ob_ptr"
+
+    ob_inject() { # <file>
+        f=$1
+        touch "$f"
+        tmp="$f.lodestar$$"
+        BLOCK="$ob_block" awk '
+            /<!-- lodestar pointer block/ { skipping = 1; injected = 1; print ENVIRON["BLOCK"]; next }
+            /\/lodestar pointer block -->/ { skipping = 0; next }
+            skipping { next }
+            { print }
+            END {
+                if (!injected) {
+                    if (NR > 0) print ""
+                    print ENVIRON["BLOCK"]
+                }
+            }
+        ' "$f" > "$tmp" && mv "$tmp" "$f"
+        printf 'pointer block → %s\n' "$f"
+    }
+
+    ob_inject "$ob_root/AGENTS.md"
+    if [ -f "$ob_root/CLAUDE.md" ]; then ob_inject "$ob_root/CLAUDE.md"; fi
+
+    info "onboarded:      $ob_root"
+    info "harness path:   $ob_rel"
+    info "tasks in:       $ob_root/.lodestar/work/"
+    info "next:           'lodestar new \"<title>\"'; agents read AGENTS.md"
+}
+
+# ---------------------------------------------------------------------- new ---
+
+cmd_new() {
+    title=""; ttype=task; tier=1
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --type) ttype=${2:-}; shift 2 ;;
+            --tier) tier=${2:-}; shift 2 ;;
+            --*)    die "new: unknown option '$1'" ;;
+            *)      if [ -z "$title" ]; then title=$1; shift; else die "new: unexpected argument '$1'"; fi ;;
+        esac
+    done
+    [ -n "$title" ] || die 'usage: lodestar new "<title>" [--type task|bug|investigation] [--tier 0|1|2]'
+    case "$ttype" in task|bug|investigation) ;; *) die "new: --type must be task|bug|investigation" ;; esac
+    case "$tier" in 0|1|2) ;; *) die "new: --tier must be 0, 1 or 2" ;; esac
+
+    LODESTAR_ROOT=$(root_or_die)
+    work="$LODESTAR_ROOT/.lodestar/work"
+    mkdir -p "$work" "$LODESTAR_ROOT/.lodestar/archive" "$LODESTAR_ROOT/.lodestar/state"
+
+    counter="$LODESTAR_ROOT/.lodestar/state/counter"
+    if [ -f "$counter" ]; then last=$(head -n1 "$counter" 2>/dev/null); else last=0; fi
+    case "$last" in ''|*[!0-9]*) last=0 ;; esac
+    next=$((last + 1))
+    id=$(printf '%04d' "$next")
+
+    slug="$id-$(slugify "$title")"
+    case "$slug" in "$id"-) slug="$id-task" ;; esac
+    tdir="$work/$slug"
+    [ -e "$tdir" ] && die "task dir already exists: $tdir (counter out of sync?)"
+
+    mkdir -p "$tdir"
+    T=$(now); D=${T%%T*}
+    esc_title=$(esc_sed "$title"); esc_slug=$(esc_sed "$slug")
+    render_one() { # <template-name> <dest-name>
+        sed -e "s|@TITLE@|$esc_title|g" \
+            -e "s|@ID@|$id|g" \
+            -e "s|@SLUG@|$esc_slug|g" \
+            -e "s|@TYPE@|$ttype|g" \
+            -e "s|@TIER@|$tier|g" \
+            -e "s|@NOW@|$(esc_sed "$T")|g" \
+            -e "s|@CREATED@|$(esc_sed "$T")|g" \
+            -e "s|@CREATED_DATE@|$D|g" \
+            "$TEMPLATE_DIR/task/$1" > "$tdir/$2"
+    }
+    render_one proposal.md proposal.md
+    render_one journal.md     journal.md
+    render_one state.yaml     state.yaml
+    case "$ttype" in bug|investigation) render_one hypothesis.md hypothesis.md ;; esac
+    if [ "$tier" = "2" ]; then
+        printf 'gate_implement: pending\n' >> "$tdir/state.yaml"
+        render_checkpoints "$tdir"
+    fi
+
+    printf '%d\n' "$next" > "$counter"
+
+    info "task created:   $tdir"
+    info "phase: propose  type: $ttype  proposed tier: T$tier"
+    info "next: draft proposal.md, then 'lodestar phase $id plan'"
+    printf '%s\n' "$tdir"
+}
+
+render_checkpoints() { # <task_dir>   (from template; keeps placeholders sane)
+    rc_t=$1; rc_tmp="$rc_t/checkpoints.md.$$"
+    sed -e "s|@NOW@|$(esc_sed "$(date +%Y-%m-%dT%H:%M:%S%z)")|g" \
+        -e 's|@NEXT_CP@|1|g' -e 's|@[A-Z_]*@|-|g' \
+        "$TEMPLATE_DIR/task/checkpoints.md" > "$rc_tmp" && mv "$rc_tmp" "$rc_t/checkpoints.md"
+}
+
+# -------------------------------------------------------------------- status ---
+
+cmd_status() {
+    LODESTAR_ROOT=$(root_or_die)
+    if [ $# -ge 1 ]; then
+        tdir=$(find_task_dir "$LODESTAR_ROOT" "$1") || die "no task matching '$1'"
+        cat "$tdir/state.yaml"
+        printf 'task_dir: %s\n' "$tdir"
+        printf 'evidence_runs: %s\n' "$(count_evidence_runs "$tdir")"
+        return 0
+    fi
+    any=0
+    for d in "$LODESTAR_ROOT/.lodestar/work"/*/; do
+        [ -d "$d" ] || continue
+        any=1
+        s="$d/state.yaml"
+        if [ ! -f "$s" ]; then printf '%-28s (no state.yaml)\n' "${d%/}"; continue; fi
+        id=$(state_get "$s" id); ph=$(state_get "$s" phase); tr=$(state_get "$s" tier)
+        ty=$(state_get "$s" type); gp=$(state_get "$s" gate_plan); gr=$(state_get "$s" gate_review)
+        gi=$(state_get "$s" gate_implement); [ -n "$gi" ] || gi=-
+        title=$(state_get "$s" title)
+        printf '%s  %-13s %-9s T%s  gates[p:%s i:%s r:%s]  %s\n' \
+            "$id" "$ty" "$ph" "$tr" "$gp" "$gi" "$gr" "$title"
+    done
+    [ "$any" -eq 1 ] || info "no active tasks under .lodestar/work/"
+    return 0
+}
+
+# --------------------------------------------------------------------- check ---
+
+# check_task_sh <task_dir> → prints FND lines, then a final count line
+check_task_sh() {
+    tdir=$1
+    s="$tdir/state.yaml"
+    ck_f=0
+    ck_fail() { printf 'FND: %s\n' "$*"; ck_f=$((ck_f + 1)); }
+
+    if [ ! -f "$s" ]; then
+        printf 'FND: missing state.yaml\n'
+        printf '1\n'
+        return 0
+    fi
+    id=$(state_get "$s" id); tier=$(state_get "$s" tier); ph=$(state_get "$s" phase)
+    ty=$(state_get "$s" type); gp=$(state_get "$s" gate_plan); gr=$(state_get "$s" gate_review)
+    gi=$(state_get "$s" gate_implement)
+    pn=$(phase_num "$ph")
+
+    [ -n "$id" ]   || ck_fail "state.yaml: id missing"
+    case "$tier" in 0|1|2) ;; *) ck_fail "state.yaml: tier '$tier' invalid" ;; esac
+    case "$ty" in task|bug|investigation) ;; *) ck_fail "state.yaml: type '$ty' invalid" ;; esac
+    [ -n "$pn" ]  || ck_fail "state.yaml: phase '$ph' invalid"
+
+    if [ -n "$pn" ] && [ "$pn" -ge 2 ] && [ ! -f "$tdir/proposal.md" ]; then
+        ck_fail "phase '$ph' requires proposal.md"
+    fi
+
+    if [ -n "$pn" ] && [ "$pn" -ge 3 ] && [ "$tier" -ge 1 ]; then
+        [ "$gp" = "approved" ] || ck_fail "tier $tier at phase '$ph' requires approved plan gate (gate_plan: $gp)"
+        if [ -f "$tdir/proposal.md" ]; then
+            bs=$(gate_block_status "$tdir/proposal.md" plan)
+            [ "$bs" = "approved" ] || ck_fail "proposal.md plan-gate block is '$bs' but state gate_plan is '$gp'"
+        fi
+    fi
+
+    if [ -n "$pn" ] && [ "$pn" -ge 4 ] && [ "$tier" = "2" ]; then
+        [ "$gi" = "approved" ] || ck_fail "tier 2 at phase '$ph' requires signed implement checkpoint (gate_implement: $gi)"
+        if [ -f "$tdir/checkpoints.md" ]; then
+            cs=$(gate_block_status "$tdir/checkpoints.md" implement)
+            [ "$cs" = "approved" ] || ck_fail "checkpoints.md implement-gate block is '$cs' but state gate_implement is '$gi'"
+        else
+            ck_fail "tier 2 task missing checkpoints.md"
+        fi
+    fi
+
+    if [ -n "$pn" ] && [ "$pn" -ge 4 ] && [ "$tier" -ge 1 ]; then
+        runs=$(count_evidence_runs "$tdir")
+        [ "$runs" -ge 1 ] || ck_fail "phase '$ph' requires captured evidence (tier $tier); found $runs run(s)"
+        [ -f "$tdir/evidence/INDEX.md" ] || ck_fail "phase '$ph' requires evidence/INDEX.md (run 'lodestar index')"
+    fi
+
+    if [ -n "$pn" ] && [ "$pn" -ge 5 ] && [ ! -f "$tdir/review.md" ]; then
+        ck_fail "phase '$ph' requires review.md"
+    fi
+
+    if [ "$ph" = "merge" ] && [ "$tier" -ge 1 ]; then
+        [ "$gr" = "approved" ] || ck_fail "merge requires approved review gate (gate_review: $gr)"
+        if [ -f "$tdir/review.md" ]; then
+            bs=$(gate_block_status "$tdir/review.md" review)
+            [ "$bs" = "approved" ] || ck_fail "review.md review-gate block is '$bs' but state gate_review is '$gr'"
+        fi
+    fi
+
+    case "$ty" in bug|investigation)
+        if [ -n "$pn" ] && [ "$pn" -ge 4 ] && [ ! -f "$tdir/hypothesis.md" ]; then
+            ck_fail "type '$ty' at phase '$ph' should have hypothesis.md"
+        fi
+        ;;
+    esac
+
+    if [ "$tier" = "2" ] && [ -n "$pn" ] && [ "$pn" -ge 5 ]; then
+        ck_adr=0
+        for a in "$tdir"/adr-*.md; do if [ -f "$a" ]; then ck_adr=1; break; fi; done
+        [ "$ck_adr" = "1" ] || ck_fail "tier 2 at review requires at least one adr-NN.md"
+    fi
+
+    printf '%d\n' "$ck_f"
+}
+
+check_one() { # <task_dir>
+    tdir=$1
+    tid=$(state_get "$tdir/state.yaml" id 2>/dev/null || true)
+    [ -n "$tid" ] || tid=$(basename "$tdir")
+    printf '== %s (%s)\n' "$tid" "$tdir"
+    ck_count=0
+    if have_python; then
+        if out=$(python3 "$HELPERS_DIR/check.py" "$tdir" 2>&1); then
+            [ -n "$out" ] && printf '%s\n' "$out"
+        else
+            printf '%s\n' "$out"
+            ck_count=$(printf '%s\n' "$out" | grep -c '^FND:')
+            if [ "$ck_count" -eq 0 ]; then
+                printf 'FND: check.py failed without findings output (see above)\n'
+                ck_count=1
+            fi
+        fi
+    else
+        out=$(check_task_sh "$tdir")
+        ck_count=$(printf '%s\n' "$out" | tail -n1)
+        ck_count=${ck_count:-0}
+        printf '%s\n' "$out" | grep '^FND:' || true
+    fi
+    total=$((total + ck_count))
+    return 0
+}
+
+cmd_check() {
+    LODESTAR_ROOT=$(root_or_die)
+    total=0
+    if [ $# -ge 1 ]; then
+        tdir=$(find_task_dir "$LODESTAR_ROOT" "$1") || die "no task matching '$1'"
+        check_one "$tdir"
+    else
+        any=0
+        for d in "$LODESTAR_ROOT/.lodestar/work"/*/; do
+            [ -d "$d" ] || continue
+            any=1
+            check_one "${d%/}"
+        done
+        [ "$any" = "1" ] || info "no active tasks to check"
+    fi
+    if [ "$total" -gt 0 ]; then
+        printf 'CHECK FAILED (%d finding%s)\n' "$total" "$([ "$total" -eq 1 ] || printf s)"
+        return 1
+    fi
+    printf 'CHECK OK (0 findings)\n'
+    return 0
+}
+
+# --------------------------------------------------------------------- index ---
+
+sh_index_task() { # <task_dir> → writes evidence/INDEX.md, prints its path
+    td=$1
+    e="$td/evidence"
+    idx="$e/INDEX.md"
+    mkdir -p "$e"
+    {
+        printf '# Evidence index\n\n'
+        printf '| # | Label | Command | Exit | Duration (s) | Output |\n'
+        printf '|---|-------|---------|------|----------|--------|\n'
+        for d in "$e"/*/; do
+            [ -d "$d" ] || continue
+            b=${d%/}; b=${b##*/}
+            num=${b%%-*}
+            case "$num" in ''|*[!0-9]*) continue ;; esac
+            label=$(state_get "$d/meta.txt" label); [ -n "$label" ] || label="?"
+            cmd=$(state_get "$d/meta.txt" command | sed 's/|/\\|/g')
+            cmd=${cmd:-"?"}
+            ec=$(state_get "$d/meta.txt" exit_code);   [ -n "$ec" ]  || ec="?"
+            dur=$(state_get "$d/meta.txt" duration_seconds); [ -n "$dur" ] || dur="?"
+            printf '| %s | %s | %s | %s | %s | [output](%s/output.txt) |\n' \
+                "$(printf '%s' "$num" | sed 's/^0*//')" "$label" "$cmd" "$ec" "$dur" "$b"
+        done
+        printf '\nGenerated by `lodestar index`. Do not edit by hand.\n'
+    } > "$idx"
+    printf '%s\n' "$idx"
+}
+
+cmd_index() {
+    LODESTAR_ROOT=$(root_or_die)
+    td=$(resolve_task "${1:-}")
+    if have_python; then
+        python3 "$HELPERS_DIR/index.py" "$td"
+    else
+        sh_index_task "$td"
+    fi
+}
+
+# ------------------------------------------------------------------- capture ---
+
+cmd_capture() {
+    label=""; task=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --label) label=${2:-}; shift 2 ;;
+            --task)  task=${2:-}; shift 2 ;;
+            --)      shift; break ;;
+            --*)     die "capture: unknown option '$1'" ;;
+            *)       break ;;
+        esac
+    done
+    [ -n "$label" ] || die "capture: --label is required"
+    [ $# -ge 1 ] || die "capture: no command given (-- <command> [args...])"
+
+    LODESTAR_ROOT=$(root_or_die)
+    td=$(resolve_task "$task")
+    s="$td/state.yaml"
+    [ -f "$s" ] || die "task '$td' has no state.yaml"
+    id=$(state_get "$s" id)
+
+    nn=$(next_evidence_num "$td")
+    lslug=$(slugify "$label"); [ -n "$lslug" ] || lslug=run
+    rundir="$td/evidence/$nn-$lslug"
+    mkdir -p "$rundir"
+
+    started_ep=$(date +%s)
+    started=$(now)
+    info "capture [$id] $nn-$lslug:\$ $*"
+
+    rc=0
+    "$@" > "$rundir/output.txt" 2>&1 || rc=$?
+
+    ended=$(now)
+    dur=$(($(date +%s) - started_ep))
+    host=$(hostname 2>/dev/null || true); [ -n "$host" ] || host=$(uname -n)
+    platform=$(uname -srm 2>/dev/null || uname -s)
+
+    {
+        printf 'schema: 1\n'
+        printf 'task: %s\n' "$id"
+        printf 'label: %s\n' "$label"
+        printf 'command: %s\n' "$*"
+        printf 'exit_code: %d\n' "$rc"
+        printf 'started: %s\n' "$started"
+        printf 'ended: %s\n' "$ended"
+        printf 'duration_seconds: %d\n' "$dur"
+        printf 'host: %s\n' "$host"
+        printf 'platform: %s\n' "$platform"
+    } > "$rundir/meta.txt"
+
+    cmd_index "$id" > /dev/null
+    cat "$rundir/output.txt"
+
+    if [ "$rc" -ne 0 ]; then
+        warn "command failed (exit $rc) — recorded as evidence: $rundir"
+    else
+        info "evidence recorded: $rundir (exit $rc)"
+    fi
+    return "$rc"
+}
+
+# --------------------------------------------------------------------- phase ---
+
+cmd_phase() {
+    [ $# -ge 2 ] || die "usage: lodestar phase <id> <propose|plan|implement|verify|review|merge> [--force --actor 'N' | --reason 'T']"
+    LODESTAR_ROOT=$(root_or_die)
+    tid=$1; newph=$2; shift 2
+    force=0; actor=""; reason=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --force)  force=1; shift ;;
+            --actor)  actor=${2:-}; shift 2 ;;
+            --reason) reason=${2:-}; shift 2 ;;
+            *)        die "phase: unknown option '$1'" ;;
+        esac
+    done
+
+    tdir=$(find_task_dir "$LODESTAR_ROOT" "$tid") || die "no task matching '$tid'"
+    s="$tdir/state.yaml"
+    [ -f "$s" ] || die "task '$tid' has no state.yaml"
+    cur=$(state_get "$s" phase)
+    tier=$(state_get "$s" tier)
+    cp=$(phase_num "$cur"); np=$(phase_num "$newph")
+    [ -n "$np" ] || die "invalid phase '$newph'"
+
+    if [ "$newph" = "$cur" ]; then info "task already at phase '$cur'"; return 0; fi
+    if [ -n "$cp" ] && [ "$np" -gt $((cp + 1)) ]; then
+        die "phases advance one step at a time (now: $cur, requested: $newph)"
+    fi
+
+    if [ -n "$cp" ] && [ "$np" -gt "$cp" ] && [ "$force" -ne 1 ]; then
+        case "$newph" in
+            plan)
+                [ -f "$tdir/proposal.md" ] || die "propose not complete: proposal.md missing"
+                ;;
+            implement)
+                [ -f "$tdir/proposal.md" ] || die "proposal.md missing"
+                if [ "$tier" -ge 1 ]; then
+                    gp=$(state_get "$s" gate_plan)
+                    [ "$gp" = "approved" ] || die "plan gate not approved (gate_plan: $gp) — a human must sign"
+                    bs=$(gate_block_status "$tdir/proposal.md" plan)
+                    [ "$bs" = "approved" ] || die "proposal.md plan-gate block is '$bs'"
+                fi
+                if [ "$tier" = "2" ] && [ ! -f "$tdir/checkpoints.md" ]; then
+                    render_checkpoints "$tdir"
+                    state_set "$s" gate_implement pending
+                    journal_append "$tdir" "checkpoint scaffolded (tier 2)"
+                fi
+                ;;
+            verify)
+                if [ "$tier" -ge 1 ]; then
+                    runs=$(count_evidence_runs "$tdir")
+                    [ "$runs" -ge 1 ] || die "no captured evidence yet (tier $tier needs at least one run)"
+                fi
+                if [ "$tier" = "2" ]; then
+                    gi=$(state_get "$s" gate_implement)
+                    [ "$gi" = "approved" ] || die "tier 2 requires signed implement checkpoint (gate_implement: $gi)"
+                fi
+                ;;
+            review)
+                runs=$(count_evidence_runs "$tdir")
+                [ "$runs" -ge 1 ] || die "review requires captured evidence"
+                [ -f "$tdir/evidence/INDEX.md" ] || die "evidence/INDEX.md missing (run 'lodestar index')"
+                if [ ! -f "$tdir/review.md" ]; then
+                    esc_title=$(esc_sed "$(state_get "$s" title)")
+                    T=$(now)
+                    tmp="$tdir/review.md.$$"
+                    sed -e "s|@TITLE@|$esc_title|g" -e "s|@ID@|$(state_get "$s" id)|g" \
+                        -e "s|@SLUG@|$(esc_sed "$(basename "$tdir")")|g" \
+                        -e "s|@NOW@|$(esc_sed "$T")|g" -e 's|@[A-Z_]*@|-|g' \
+                        "$TEMPLATE_DIR/task/review.md" > "$tmp" && mv "$tmp" "$tdir/review.md"
+                    info "scaffolded review.md — fill it with evidence-cited claims (skill: prepare-review)"
+                fi
+                ;;
+            merge)
+                [ -f "$tdir/review.md" ] || die "review.md missing"
+                if [ "$tier" -ge 1 ]; then
+                    gr=$(state_get "$s" gate_review)
+                    [ "$gr" = "approved" ] || die "review gate not approved (gate_review: $gr) — a human must sign"
+                    bs=$(gate_block_status "$tdir/review.md" review)
+                    [ "$bs" = "approved" ] || die "review.md review-gate block is '$bs'"
+                fi
+                ;;
+        esac
+    fi
+
+    if [ -n "$cp" ] && [ "$np" -lt "$cp" ] && [ -z "$reason" ]; then
+        die "moving backwards ($cur → $newph) needs --reason '<why>'"
+    fi
+
+    state_set "$s" phase "$newph"
+    state_set "$s" updated "$(now)"
+
+    if [ "$force" -eq 1 ]; then
+        [ -n "$actor" ] || die "--force needs --actor '<name>' (human responsibility)"
+        printf 'override: %s by %s at %s\n' "$newph" "$actor" "$(now)" >> "$s"
+        journal_append "$tdir" "forced phase → $newph" "actor: $actor" "previous phase: $cur"
+    elif [ -n "$reason" ]; then
+        journal_append "$tdir" "phase moved back → $newph" "from: $cur" "reason: $reason"
+    else
+        journal_append "$tdir" "phase → $newph" "from: $cur"
+    fi
+    info "task $tid: $cur → $newph"
+}
+
+# ------------------------------------------------------------------- signoff ---
+
+cmd_signoff() {
+    gate=""; reviewer=""; task=""; notes=""; newtier=""; reject=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --gate)     gate=${2:-}; shift 2 ;;
+            --reviewer) reviewer=${2:-}; shift 2 ;;
+            --task)     task=${2:-}; shift 2 ;;
+            --notes)    notes=${2:-}; shift 2 ;;
+            --tier)     newtier=${2:-}; shift 2 ;;
+            --reject)   reject=1; shift ;;
+            *)          die "signoff: unknown option '$1'" ;;
+        esac
+    done
+    case "$gate" in plan|implement|review) ;; *) die "signoff: --gate must be plan|implement|review" ;; esac
+    [ -n "$reviewer" ] || die "signoff: --reviewer '<name>' is required — a human signs"
+    [ -n "$notes" ] || notes="-"
+
+    LODESTAR_ROOT=$(root_or_die)
+    td=$(resolve_task "$task")
+    s="$td/state.yaml"
+    id=$(state_get "$s" id)
+
+    case "$gate" in
+        plan)      gf="$td/proposal.md" ;;
+        implement) gf="$td/checkpoints.md" ;;
+        review)    gf="$td/review.md" ;;
+    esac
+    [ -f "$gf" ] || die "gate file missing: $gf"
+
+    status=approved
+    [ "$reject" -eq 1 ] && status=rejected
+
+    commit=""
+    if command -v git >/dev/null 2>&1; then
+        commit=$(git -C "$LODESTAR_ROOT" rev-parse --short HEAD 2>/dev/null || true)
+    fi
+
+    tmp="$gf.$$"
+    ok=0
+    g="lodestar:gate:$gate" st=$status rv=$reviewer \
+    when=$(now) com=$commit nt=$notes awk '
+        BEGIN { start = "<!-- " ENVIRON["g"] " -->"; end = "<!-- /" ENVIRON["g"] " -->" }
+        $0 == start {
+            print
+            print "status: " ENVIRON["st"]
+            print "reviewer: " ENVIRON["rv"]
+            print "approved_at: " ENVIRON["when"]
+            if (ENVIRON["com"] != "") print "commit: " ENVIRON["com"]
+            print "notes: " ENVIRON["nt"]
+            skipping = 1; found = 1
+            next
+        }
+        $0 == end { skipping = 0; print; next }
+        skipping { next }
+        { print }
+        END { if (!found) exit 3 }
+    ' "$gf" > "$tmp" && ok=1
+    if [ "$ok" -ne 1 ]; then
+        rm -f "$tmp"
+        die "no '<!-- $g -->' block found in $gf"
+    fi
+    mv "$tmp" "$gf"
+
+    statekey=gate_plan
+    [ "$gate" = "implement" ] && statekey=gate_implement
+    [ "$gate" = "review" ]    && statekey=gate_review
+    state_set "$s" "$statekey" "$status"
+    state_set "$s" updated "$(now)"
+
+    if [ -n "$newtier" ]; then
+        case "$newtier" in 0|1|2) ;; *) die "--tier must be 0, 1 or 2" ;; esac
+        state_set "$s" tier "$newtier"
+        if [ "$newtier" = "2" ] && [ -z "$(state_get "$s" gate_implement)" ]; then
+            state_set "$s" gate_implement pending
+        fi
+        journal_append "$td" "tier set to T$newtier" "by reviewer: $reviewer (at gate: $gate)"
+    fi
+
+    if [ "$status" = "rejected" ]; then
+        case "$gate" in
+            plan)   back=propose ;;
+            review) back=implement ;;
+            *)      back="" ;;
+        esac
+        if [ -n "$back" ]; then
+            cur=$(state_get "$s" phase)
+            state_set "$s" phase "$back"
+            state_set "$s" updated "$(now)"
+            journal_append "$td" "gate $gate REJECTED by $reviewer" \
+                "phase moved back: $cur → $back" "direction: $notes"
+        else
+            journal_append "$td" "checkpoint REJECTED by $reviewer" "direction: $notes"
+        fi
+        info "gate $gate REJECTED by $reviewer (task $id)"
+        return 0
+    fi
+
+    journal_append "$td" "gate $gate approved" "reviewer: $reviewer" "notes: $notes"
+    info "gate $gate approved by $reviewer (task $id)"
+}
+
+# ------------------------------------------------------------------- archive ---
+
+cmd_archive() {
+    force=0; tid=""
+    for a in "$@"; do
+        case "$a" in
+            --force) force=1 ;;
+            *)       [ -z "$tid" ] && tid=$a || die "archive: unexpected argument '$a'" ;;
+        esac
+    done
+    LODESTAR_ROOT=$(root_or_die)
+    td=$(resolve_task "$tid")
+    s="$td/state.yaml"
+    ph=$(state_get "$s" phase)
+    if [ "$force" -ne 1 ]; then
+        [ "$ph" = "merge" ] || die "task $(state_get "$s" id) is at phase '$ph'; only merged tasks archive (or --force)"
+    fi
+    year=$(now); year=${year%%-*}
+    dest="$LODESTAR_ROOT/.lodestar/archive/$year"
+    mkdir -p "$dest"
+    mv "$td" "$dest/"
+    info "archived → $dest/$(basename "$td")"
+}
+
+# ---------------------------------------------------------------------- help ---
+
+usage() {
+    cat <<'EOF'
+lodestar — keep autonomous runs aligned to human intent
+
+Root discovery: nearest .lodestar/ upward from cwd, or LODESTAR_ROOT.
+
+  lodestar onboard <repo-root>          seed .lodestar/ + AGENTS.md pointer
+  lodestar new "<title>" [--type task|bug|investigation] [--tier 0|1|2]
+  lodestar status [id]                  list tasks / show one task's state
+  lodestar check [id]                   validate task(s) against phase+tier
+  lodestar capture --label L [--task id] -- <command> [args...]
+                                         run a command, record it as evidence
+  lodestar index [id]                   regenerate evidence/INDEX.md
+  lodestar phase <id> <phase> [--force --actor N | --reason T]
+                                         propose|plan|implement|verify|review|merge
+  lodestar signoff --gate plan|implement|review --reviewer "<name>"
+                  [--task id] [--notes N] [--tier 0|1|2] [--reject]
+                                         record a human gate decision
+  lodestar archive [id] [--force]       move a merged task to archive/YYYY/
+
+Env: LODESTAR_ROOT (repo root), LODESTAR_TASK (default task for
+capture/signoff/index), LODESTAR_SKIP_PYTHON=1 (pure-sh mode).
+
+Docs: docs/lifecycle.md, docs/evidence.md, docs/conventions.md.
+EOF
+}
+
+# ---------------------------------------------------------------------- main ---
+
+case ${1:-help} in
+    onboard)  shift; cmd_onboard "$@" ;;
+    new)      shift; cmd_new "$@" ;;
+    status)   shift; cmd_status "$@" ;;
+    check)    shift; cmd_check "$@" ;;
+    capture)  shift; cmd_capture "$@" ;;
+    index)    shift; cmd_index "$@" ;;
+    phase)    shift; cmd_phase "$@" ;;
+    signoff)  shift; cmd_signoff "$@" ;;
+    archive)  shift; cmd_archive "$@" ;;
+    help|-h|--help) usage ;;
+    *)        die "unknown command '$1' (see 'lodestar help')" ;;
+esac

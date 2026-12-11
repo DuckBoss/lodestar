@@ -1,0 +1,5 @@
+# python helpers bytecode cache
+scripts/helpers/__pycache__/
+
+# editor noise
+*.swp

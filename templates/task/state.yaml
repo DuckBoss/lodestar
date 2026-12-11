@@ -1,0 +1,11 @@
+schema: 1
+id: @ID@
+title: @TITLE@
+slug: @SLUG@
+type: @TYPE@
+tier: @TIER@
+phase: propose
+created: @NOW@
+updated: @NOW@
+gate_plan: pending
+gate_review: pending
