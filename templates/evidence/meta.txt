@@ -1,0 +1,25 @@
+# Evidence run metadata — reference format
+
+One `meta.txt` per evidence run directory (`NN-label/`). Written by
+`lodestar capture`; never edited by hand. Flat `key: value`, one per line,
+sh-parsable, valid YAML.
+
+```
+schema: 1
+task: @ID@
+label: <slug from --label>
+command: <verbatim command line>
+exit_code: <real exit status, even when non-zero>
+started: <RFC3339 local, with offset>
+ended: <RFC3339 local, with offset>
+duration_seconds: <integer>
+host: <hostname>
+platform: <uname -s -r -m>
+notes: <optional; added only by a follow-up journal note, never edited in place>
+```
+
+Rules:
+- The pair (`meta.txt`, `output.txt`) is immutable once the run finishes.
+- Corrections or re-interpretations go in the task journal, or in a new run.
+- Never capture binaries or secrets; if a secret leaks into a run, delete
+  the run directory and say why in the journal.

@@ -1,0 +1,11 @@
+schema: 1
+id: 0001
+title: Fix timezone-sensitive greeting in demo repo
+slug: 0001-fix-timezone-greeting
+type: bug
+tier: 1
+phase: merge
+created: 2026-12-10T16:40:00+01:00
+updated: 2026-12-11T09:20:00+01:00
+gate_plan: approved
+gate_review: approved
