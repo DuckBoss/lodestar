@@ -12,7 +12,7 @@ How a consuming repo adopts lodestar: install the standalone CLI, then run
    curl -fsSL https://github.com/DuckBoss/lodestar/raw/main/install.sh | sh
    ```
 
-   Env overrides: `LODESTAR_VERSION` (release to install, default `0.1.0`),
+   Env overrides: `LODESTAR_VERSION` (release to install, default `0.1.1`),
    `LODESTAR_REPO` (GitHub slug), `LODESTAR_HOME` (default
    `~/.local/share/lodestar`), `LODESTAR_BIN_DIR` (default
    `~/.local/bin`), `LODESTAR_TARBALL` (install a local tarball instead

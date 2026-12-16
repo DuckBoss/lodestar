@@ -119,5 +119,5 @@ lifecycle.
 
 ## Status
 
-v0.1.0 — experimental. Expect the formats to evolve until the first consuming
+v0.1.1 — experimental. Expect the formats to evolve until the first consuming
 repo has completed a full cycle on a real change.
