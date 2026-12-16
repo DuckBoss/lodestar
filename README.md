@@ -35,18 +35,52 @@ are prose and captured output, not code in your project's language.
 ## The loop
 
 ```
-                 ┌──────────────────────── agent territory ────────────────────────┐
- human            │  propose: draft proposal (problem, approach, blast radius,     │
-  │               │          proposed risk tier, verification plan)                │
-  │  questions,   ├────────────────────────────────────────────────────────────────┤
-  │  intent       │  implement: code + journal + capture evidence per run          │
-  ▼               │  verify: systematic test/lint/build evidence, INDEX regenerated│
- lodestar         └──────────────┬───────────────────────────┬─────────────────────┘
-  PLAN GATE (human signs off on proposal; confirms/adjusts tier)
-  IMPLEMENT CHECKPOINT (T2 only, human signs off mid-implementation)
-  REVIEW GATE (human reads review bundle: claims mapped to evidence, signs off)
-  MERGE → task directory archived under .lodestar/archive/
+   propose     agent drafts the proposal: problem, approach,
+               blast radius, proposed tier, verification plan;
+               human answers questions, confirms or adjusts tier
+      │
+      ▼
+   plan        ── PLAN GATE ── human reads the proposal and
+      │         signs off (or rejects with direction)
+      ▼
+  implement    agent codes in small steps, journals each,
+      │         captures evidence for every claiming run
+      │
+      │         T2 only: ── IMPLEMENT CHECKPOINT ── human signs
+      │         off mid-implementation
+      ▼
+   verify      systematic evidence: tests, lints, builds —
+      │         failures captured too; INDEX regenerated
+      ▼
+   review      ── REVIEW GATE ── human reads the review bundle,
+      │         every claim mapped to evidence, and signs off
+      ▼
+   merge       task directory archived under .lodestar/archive/
 ```
+
+Everything between the gates is agent territory; the gates are where the
+human steers. `lodestar check` refuses a phase transition until the gate
+blocking it is signed, and a rejection at any gate sends the task back to
+`propose`.
+
+## Risk tiers
+
+How much process a task gets scales with its blast radius. The agent
+proposes a tier with justification in the proposal; the human confirms or
+adjusts it at the plan gate — the cheapest place to catch a misrating. A
+tier can be promoted mid-task if the agent discovers more blast radius,
+never quietly demoted.
+
+| Tier | Covers | Demands |
+|---|---|---|
+| **T0 — mechanical** | docs, formatting, non-semantic renames | a proposal and one run proving the change; gates are implied, no sign-offs |
+| **T1 — standard** | routine changes, internal refactors, bug fixes on internal paths | plan-gate and review-gate sign-offs; the declared verification plan captured in full |
+| **T2 — consequential** | public API changes, security-sensitive code, user data, dependencies, migrations, build/packaging | adds blast-radius analysis in the plan, a mid-implementation checkpoint sign-off, ADR and hypothesis records, and a reviewer who re-verifies at least one claim against raw evidence |
+
+When in doubt, the agent proposes the higher tier: demoting is cheap at
+the plan gate; discovering a passed gate at the wrong tier is expensive.
+The full rubric and gate-by-tier table live in
+[docs/lifecycle.md](docs/lifecycle.md).
 
 ## Quickstart (consuming repo)
 
