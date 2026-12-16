@@ -34,29 +34,7 @@ are prose and captured output, not code in your project's language.
 
 ## The loop
 
-```
-   propose     agent drafts the proposal: problem, approach,
-               blast radius, proposed tier, verification plan;
-               human answers questions, confirms or adjusts tier
-      │
-      ▼
-   plan        ── PLAN GATE ── human reads the proposal and
-      │         signs off (or rejects with direction)
-      ▼
-  implement    agent codes in small steps, journals each,
-      │         captures evidence for every claiming run
-      │
-      │         T2 only: ── IMPLEMENT CHECKPOINT ── human signs
-      │         off mid-implementation
-      ▼
-   verify      systematic evidence: tests, lints, builds —
-      │         failures captured too; INDEX regenerated
-      ▼
-   review      ── REVIEW GATE ── human reads the review bundle,
-      │         every claim mapped to evidence, and signs off
-      ▼
-   merge       task directory archived under .lodestar/archive/
-```
+![lodestar lifecycle: propose → plan (human gate) → implement (T2 checkpoint) → verify → review (human gate) → merge, with gate rejections returning to propose](docs/assets/lifecycle.svg)
 
 Everything between the gates is agent territory; the gates are where the
 human steers. `lodestar check` refuses a phase transition until the gate

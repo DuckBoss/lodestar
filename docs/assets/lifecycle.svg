@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" width="1200" height="460" role="img" aria-labelledby="title desc">
+  <title id="title">lodestar lifecycle (hand-drawn sketch)</title>
+  <desc id="desc">Excalidraw-style hand-drawn sketch of the six-phase lodestar lifecycle with human gates, agent steps, T2 checkpoint sticky note, and rejection loop.</desc>
+
+  <defs>
+    <style>
+      .hand { font-family: "Virgil", "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .ink { stroke: #1E1E1E; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .title { font-size: 23px; font-weight: 700; fill: #1E1E1E; }
+      .sub { font-size: 13px; fill: #57534E; }
+      .lane { font-size: 14px; font-weight: 700; fill: #44403C; }
+      .node-title { font-size: 16px; font-weight: 700; fill: #1E1E1E; }
+      .node-sub { font-size: 12px; fill: #44403C; }
+      .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; }
+    </style>
+
+    <!-- Subtle dot grid pattern like an engineer's notebook -->
+    <pattern id="dot-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#E7E2D8"/>
+    </pattern>
+
+    <!-- Hand-drawn arrowheads -->
+    <marker id="sketch-arrow" viewBox="0 0 14 14" refX="10" refY="7" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 2.5 C 5 4.2, 8 5.8, 11 7 C 8 8.3, 5.2 9.8, 2.3 11.4" fill="none" stroke="#1E1E1E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+
+    <marker id="sketch-reject" viewBox="0 0 14 14" refX="10" refY="7" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 2.5 C 5 4.2, 8 5.8, 11 7 C 8 8.3, 5.2 9.8, 2.3 11.4" fill="none" stroke="#C2410C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="sketch-t2" viewBox="0 0 14 14" refX="10" refY="7" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 2.5 C 5 4.2, 8 5.8, 11 7 C 8 8.3, 5.2 9.8, 2.3 11.4" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <!-- Warm paper background + dot grid -->
+  <rect x="1" y="1" width="1198" height="458" rx="14" fill="#FAF8F3" stroke="#D6D0C4" stroke-width="1.5"/>
+  <rect x="1" y="1" width="1198" height="458" rx="14" fill="url(#dot-grid)"/>
+
+  <!-- Title + hand-drawn underline -->
+  <text x="32" y="42" class="hand title">lodestar — the loop</text>
+  <path d="M 30 49 C 95 47, 175 51, 248 48" stroke="#F59E0B" stroke-width="3.5" fill="none" stroke-linecap="round" opacity="0.75"/>
+  <text x="270" y="40" class="hand sub">agents do the work · humans steer at the gates</text>
+
+  <!-- Sketchy horizontal divider between Human and Agent territories -->
+  <path d="M 28 240 C 310 237, 620 243, 910 239 C 1030 238, 1120 241, 1172 239" stroke="#A8A29E" stroke-width="1.5" stroke-dasharray="8 7" fill="none" stroke-linecap="round"/>
+
+  <!-- Left territory labels -->
+  <text x="32" y="160" class="hand lane" fill="#92400E">HUMAN</text>
+  <text x="32" y="178" class="hand" style="font-size:11.5px;" fill="#78716C">(gates)</text>
+
+  <text x="32" y="316" class="hand lane" fill="#1D4ED8">AGENT</text>
+  <text x="32" y="334" class="hand" style="font-size:11.5px;" fill="#78716C">(work)</text>
+
+  <!-- ==================== REJECTION LOOP (hand-drawn curved red-orange arrow) ==================== -->
+  <path d="M 910 112 C 908 62, 875 64, 720 65 C 520 66, 310 62, 185 68 C 148 70, 148 92, 150 165 C 151 215, 152 242, 154 265"
+        fill="none" stroke="#C2410C" stroke-width="2" stroke-dasharray="7 5" stroke-linecap="round" marker-end="url(#sketch-reject)"/>
+  <!-- Plan gate branch joining the rejection curve -->
+  <path d="M 372 114 C 370 74, 355 67, 318 66"
+        fill="none" stroke="#C2410C" stroke-width="2" stroke-dasharray="7 5" stroke-linecap="round"/>
+  <!-- Hand-drawn label pill on rejection curve -->
+  <path d="M 556 51 C 618 49, 682 52, 742 50 C 745 58, 744 68, 742 75 C 680 77, 616 74, 555 76 C 553 68, 554 58, 556 51 Z"
+        fill="#FFF7ED" stroke="#EA580C" stroke-width="1.4" stroke-linejoin="round"/>
+  <text x="649" y="68" text-anchor="middle" class="hand" style="font-size:12px; font-weight:700;" fill="#C2410C">rejected? back to propose</text>
+
+  <!-- ==================== FORWARD SKETCHY ARROWS ==================== -->
+  <!-- 1. Propose → Plan -->
+  <path d="M 225 268 C 224 212, 226 168, 232 162 C 242 155, 268 158, 290 157"
+        class="ink" stroke-width="2.1" marker-end="url(#sketch-arrow)"/>
+
+  <!-- 2. Plan → Implement -->
+  <path d="M 372 206 C 374 252, 370 302, 378 310 C 392 316, 434 312, 468 313"
+        class="ink" stroke-width="2.1" marker-end="url(#sketch-arrow)"/>
+
+  <!-- 3. Implement → Verify -->
+  <path d="M 627 314 C 638 312, 644 315, 651 313"
+        class="ink" stroke-width="2.1" marker-end="url(#sketch-arrow)"/>
+
+  <!-- 4. Verify → Review -->
+  <path d="M 732 268 C 730 214, 733 166, 742 160 C 760 154, 800 157, 830 156"
+        class="ink" stroke-width="2.1" marker-end="url(#sketch-arrow)"/>
+
+  <!-- 5. Review → Merge -->
+  <path d="M 912 206 C 910 256, 914 304, 924 311 C 942 316, 980 313, 1009 313"
+        class="ink" stroke-width="2.1" marker-end="url(#sketch-arrow)"/>
+
+  <!-- T2 Checkpoint wavy connector -->
+  <path d="M 552 267 C 550 245, 554 226, 551 205"
+        fill="none" stroke="#B45309" stroke-width="1.9" stroke-dasharray="5 4" stroke-linecap="round" marker-end="url(#sketch-t2)"/>
+
+  <!-- ==================== SKETCHY NODES ==================== -->
+
+  <!-- 1. PROPOSE (blue wash, sketchy double outline) -->
+  <g>
+    <path d="M 118 271 C 168 268, 218 272, 265 269 C 268 302, 264 334, 266 361 C 216 364, 166 360, 117 362 C 114 330, 118 300, 118 271 Z"
+          fill="#DBEAFE" opacity="0.72"/>
+    <path d="M 115 269 C 166 266, 218 271, 267 268 C 269 299, 266 332, 268 360 C 218 363, 165 359, 116 361 C 114 329, 117 298, 115 269 Z"
+          class="ink" stroke-width="2"/>
+    <path d="M 117 271 C 168 269, 216 268, 265 270" stroke="#1E1E1E" stroke-width="0.9" fill="none" opacity="0.4"/>
+    <text x="128" y="288" class="mono tag" fill="#1E40AF">1. AGENT</text>
+    <text x="128" y="311" class="hand node-title">propose</text>
+    <text x="128" y="331" class="hand node-sub">draft proposal, tier</text>
+    <text x="128" y="348" class="hand node-sub">&amp; verify plan</text>
+  </g>
+
+  <!-- 2. PLAN GATE (warm yellow highlighter wash) -->
+  <g>
+    <path d="M 297 116 C 348 113, 398 118, 447 115 C 450 146, 446 178, 448 205 C 397 208, 346 204, 296 206 C 294 176, 298 145, 297 116 Z"
+          fill="#FDE68A" opacity="0.82"/>
+    <path d="M 295 114 C 346 111, 398 116, 447 113 C 449 144, 445 176, 448 204 C 396 207, 345 203, 295 205 C 293 174, 296 144, 295 114 Z"
+          class="ink" stroke-width="2.2"/>
+    <path d="M 299 117 C 350 115, 400 114, 445 116" stroke="#92400E" stroke-width="1" fill="none" opacity="0.45"/>
+    <text x="308" y="133" class="mono tag" fill="#92400E">2. PLAN GATE</text>
+    <text x="308" y="156" class="hand node-title">plan</text>
+    <text x="308" y="176" class="hand node-sub">confirm tier,</text>
+    <text x="308" y="193" class="hand node-sub">review &amp; sign off</text>
+  </g>
+
+  <!-- 3. IMPLEMENT (blue wash) -->
+  <g>
+    <path d="M 477 270 C 528 268, 578 272, 626 269 C 629 300, 625 332, 627 360 C 577 363, 526 359, 476 361 C 474 330, 478 299, 477 270 Z"
+          fill="#DBEAFE" opacity="0.72"/>
+    <path d="M 475 268 C 526 266, 577 270, 627 268 C 629 299, 626 331, 628 360 C 576 362, 525 358, 475 360 C 473 329, 477 298, 475 268 Z"
+          class="ink" stroke-width="2"/>
+    <text x="488" y="288" class="mono tag" fill="#1E40AF">3. AGENT</text>
+    <text x="488" y="311" class="hand node-title">implement</text>
+    <text x="488" y="331" class="hand node-sub">code, journal &amp;</text>
+    <text x="488" y="348" class="hand node-sub">capture evidence</text>
+  </g>
+
+  <!-- T2 CHECKPOINT (tilted sticky-note style) -->
+  <g transform="rotate(-1.6 551 160)">
+    <path d="M 477 122 C 526 120, 576 123, 626 121 C 628 148, 626 174, 627 198 C 577 200, 526 197, 476 199 C 475 173, 477 148, 477 122 Z"
+          fill="#FEF9C3" stroke="#CA8A04" stroke-width="1.8" stroke-dasharray="6 4" stroke-linejoin="round"/>
+    <text x="488" y="141" class="mono tag" fill="#A16207">T2 ONLY</text>
+    <text x="488" y="162" class="hand node-title" style="font-size:15px;">checkpoint</text>
+    <text x="488" y="182" class="hand node-sub">mid-build sign-off</text>
+  </g>
+
+  <!-- 4. VERIFY (blue wash) -->
+  <g>
+    <path d="M 657 271 C 708 268, 758 272, 807 269 C 809 301, 806 333, 808 361 C 758 363, 707 359, 656 361 C 654 331, 658 300, 657 271 Z"
+          fill="#DBEAFE" opacity="0.72"/>
+    <path d="M 655 269 C 706 266, 758 271, 807 268 C 809 300, 806 332, 808 360 C 757 362, 706 358, 655 360 C 653 330, 657 299, 655 269 Z"
+          class="ink" stroke-width="2"/>
+    <text x="668" y="288" class="mono tag" fill="#1E40AF">4. AGENT</text>
+    <text x="668" y="311" class="hand node-title">verify</text>
+    <text x="668" y="331" class="hand node-sub">tests, lint, build;</text>
+    <text x="668" y="348" class="hand node-sub">rebuild INDEX</text>
+  </g>
+
+  <!-- 5. REVIEW GATE (warm yellow highlighter wash) -->
+  <g>
+    <path d="M 837 115 C 888 113, 938 117, 987 114 C 989 146, 986 177, 988 205 C 937 207, 886 203, 836 206 C 834 175, 838 145, 837 115 Z"
+          fill="#FDE68A" opacity="0.82"/>
+    <path d="M 835 113 C 886 111, 938 116, 987 113 C 989 145, 985 176, 988 204 C 936 206, 885 202, 835 205 C 833 174, 836 144, 835 113 Z"
+          class="ink" stroke-width="2.2"/>
+    <text x="848" y="133" class="mono tag" fill="#92400E">5. REVIEW GATE</text>
+    <text x="848" y="156" class="hand node-title">review</text>
+    <text x="848" y="176" class="hand node-sub">check claims vs.</text>
+    <text x="848" y="193" class="hand node-sub">evidence &amp; sign</text>
+  </g>
+
+  <!-- 6. MERGE (sage green wash) -->
+  <g>
+    <path d="M 1017 270 C 1068 268, 1118 272, 1167 269 C 1169 301, 1166 333, 1168 361 C 1118 363, 1067 359, 1016 361 C 1014 331, 1018 300, 1017 270 Z"
+          fill="#BBF7D0" opacity="0.72"/>
+    <path d="M 1015 268 C 1066 266, 1118 270, 1167 268 C 1169 300, 1166 332, 1168 360 C 1117 362, 1066 358, 1015 360 C 1013 330, 1017 299, 1015 268 Z"
+          class="ink" stroke-width="2.1"/>
+    <text x="1028" y="288" class="mono tag" fill="#166534">6. DONE</text>
+    <text x="1028" y="311" class="hand node-title">merge</text>
+    <text x="1028" y="331" class="hand node-sub">archive under</text>
+    <text x="1028" y="348" class="mono" style="font-size:10.5px;" fill="#166534">.lodestar/archive/</text>
+  </g>
+
+  <!-- Hand-written footer note -->
+  <text x="32" y="426" class="hand sub">Note: <tspan class="mono" style="font-size:12px;" fill="#1E1E1E">lodestar check</tspan> blocks unsigned gates — no evidence, no merge.</text>
+</svg>
