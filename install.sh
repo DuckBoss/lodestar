@@ -8,7 +8,7 @@
 # It edits no shell rc files, runs nothing post-install, sends no telemetry.
 #
 # Env overrides:
-#   LODESTAR_VERSION  release to install (default 0.1)
+#   LODESTAR_VERSION  release to install (default 0.1.0)
 #   LODESTAR_REPO     GitHub slug (default DuckBoss/lodestar)
 #   LODESTAR_HOME     install dir (default ~/.local/share/lodestar)
 #   LODESTAR_BIN_DIR  shim dir (default ~/.local/bin)
@@ -19,7 +19,7 @@
 
 set -eu
 
-LODESTAR_VERSION="${LODESTAR_VERSION:-0.1}"
+LODESTAR_VERSION="${LODESTAR_VERSION:-0.1.0}"
 LODESTAR_REPO="${LODESTAR_REPO:-DuckBoss/lodestar}"
 LODESTAR_HOME="${LODESTAR_HOME:-$HOME/.local/share/lodestar}"
 LODESTAR_BIN_DIR="${LODESTAR_BIN_DIR:-$HOME/.local/bin}"

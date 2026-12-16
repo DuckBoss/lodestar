@@ -1,5 +1,8 @@
 # python helpers bytecode cache
 scripts/helpers/__pycache__/
 
+# release build output
+dist/
+
 # editor noise
 *.swp

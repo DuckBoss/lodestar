@@ -12,7 +12,7 @@ How a consuming repo adopts lodestar: install the standalone CLI, then run
    curl -fsSL https://github.com/DuckBoss/lodestar/raw/main/install.sh | sh
    ```
 
-   Env overrides: `LODESTAR_VERSION` (release to install, default `0.1`),
+   Env overrides: `LODESTAR_VERSION` (release to install, default `0.1.0`),
    `LODESTAR_REPO` (GitHub slug), `LODESTAR_HOME` (default
    `~/.local/share/lodestar`), `LODESTAR_BIN_DIR` (default
    `~/.local/bin`), `LODESTAR_TARBALL` (install a local tarball instead
@@ -133,15 +133,12 @@ with a top-level `lodestar/` directory containing `scripts/`, `templates/`,
 `docs/`, `skills/`, `adapters/`, `AGENTS.md`, `VERSION` and `LICENSE`:
 
 ```sh
-ver=$(head -n1 VERSION)
-mkdir -p dist/lodestar
-cp -R scripts templates docs skills adapters AGENTS.md VERSION LICENSE README.md dist/lodestar/
-rm -rf dist/lodestar/scripts/helpers/__pycache__
-tar -C dist -czf "lodestar-$ver.tar.gz" lodestar
-# tag v$ver and attach lodestar-$ver.tar.gz to the GitHub release
+make dist    # → dist/lodestar-<version>.tar.gz (version read from VERSION)
+# tag v<version> and attach the tarball to the GitHub release
 ```
 
-The selftests exercise `install.sh` against a locally built tarball, so a
+`make clean` removes `dist/` (gitignored). The selftests exercise
+`install.sh` against a locally built tarball, so a
 broken layout fails `scripts/selftest.sh` before it fails users.
 
 ## Removing lodestar
