@@ -7,7 +7,8 @@ ability to run shell commands.
 
 ## Pointer paragraph (system prompt / rules file / custom instructions)
 
-Substitute `<repo-root>` and `<harness-path>` (typically `vendor/lodestar`):
+Substitute `<repo-root>` and `<harness-path>` (typically
+`.lodestar/contract` after `lodestar init`):
 
 ```
 This repository uses the lodestar development harness at
@@ -15,8 +16,9 @@ This repository uses the lodestar development harness at
 
 1. Read <harness-path>/AGENTS.md now.
 2. For any non-trivial change (feature, fix, refactor, investigation),
-   create a task: <harness-path>/scripts/lodestar new "<title>" — instead
-   of editing code directly.
+   create a task instead of editing code directly:
+   `lodestar new "<title>"` (standalone install; in vendored wiring,
+   `<harness-path>/scripts/lodestar new "<title>"`).
 3. Draft the task proposal per <harness-path>/skills/plan-task/SKILL.md;
    stop at the plan gate and ask the user to sign it
    (`lodestar signoff --gate plan --reviewer "<name>"`). For tier 1+, do

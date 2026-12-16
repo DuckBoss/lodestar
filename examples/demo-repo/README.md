@@ -9,7 +9,7 @@ Reading it end-to-end is the fastest way to understand what lodestar asks
 of agents and humans. Suggested order:
 
 1. `AGENTS.md` — what an agent sees on arrival (pointer block as `lodestar
-   onboard` injects it; in this demo the harness is assumed vendored at
+   init` injects it; in this demo the harness is assumed vendored at
    `vendor/lodestar/` — in a real repo that path is real).
 2. `.lodestar/work/0001-fix-timezone-greeting/state.yaml` — task state.
 3. `proposal.md` — start of every task. Note the filled plan-gate block at

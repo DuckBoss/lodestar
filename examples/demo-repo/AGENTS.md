@@ -1,11 +1,11 @@
 # AGENTS.md — examples/demo-repo
 
 Mock consuming repo for the lodestar harness; its AGENTS.md exists purely
-to show what `lodestar onboard` injects. In a real repo, the block below
+to show what `lodestar init` injects. In a real repo, the block below
 would point at a real vendored path.
 
-<!-- lodestar pointer block — injected by `lodestar onboard`. Treat the
-     idempotent re-run as the way to update the vendored path if it moves. -->
+<!-- lodestar pointer block — injected by `lodestar init`. Treat the
+     idempotent re-run as the way to update these paths if they move. -->
 
 ## Development harness: lodestar
 
