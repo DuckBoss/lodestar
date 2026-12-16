@@ -87,10 +87,12 @@ See [docs/onboarding.md](docs/onboarding.md) for the full wiring options and
 | `docs/lifecycle.md` | Phases, gates, and the risk-tier model (authoritative) |
 | `docs/evidence.md` | Evidence formats: runs, INDEX, hypotheses, ADRs |
 | `docs/conventions.md` | Task directory anatomy, state file, sign-off blocks, journal |
-| `docs/onboarding.md` | Adopting lodestar in a repo (submodule, subtree, wiring) |
+| `docs/onboarding.md` | Adopting lodestar in a repo: install, `init`, wiring, publishing releases |
 | `skills/` | Tool-agnostic skill files: plan-task, implement-task, investigate-bug, prepare-review, onboard-repo |
 | `templates/` | Skeletons the CLI and skills copy from |
 | `scripts/lodestar` | POSIX sh CLI (python3 helpers used when available) |
+| `install.sh` | curl-able standalone installer (no rc edits, no telemetry, no auto-updates) |
+| `Makefile` | Release tarball builder (`make dist`) |
 | `adapters/` | Wiring snippets for opencode, Claude Code, generic agents |
 | `examples/demo-repo/` | A mock consuming repo with one fully worked task (0001) |
 
@@ -108,7 +110,14 @@ See [docs/onboarding.md](docs/onboarding.md) for the full wiring options and
 - **Dogfood.** Contributions to lodestar itself are expected to follow the
   lodestar lifecycle.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building and testing locally,
+making release tarballs (`make dist`), and the contribution contract —
+pull requests to lodestar itself are expected to follow the lodestar
+lifecycle.
+
 ## Status
 
-v0.1 — experimental. Expect the formats to evolve until the first consuming
+v0.1.0 — experimental. Expect the formats to evolve until the first consuming
 repo has completed a full cycle on a real change.
