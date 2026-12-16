@@ -6,8 +6,8 @@
 
 set -u
 
-SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-HARNESS_DIR=$(CDPATH= cd -- "$SELF_DIR/.." && pwd -P)
+SELF_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+HARNESS_DIR=$(CDPATH='' cd -- "$SELF_DIR/.." && pwd -P)
 LS="$SELF_DIR/lodestar"
 
 pass=0
@@ -178,7 +178,7 @@ sh "$LS" phase 0002 merge >/dev/null 2>&1
 expect_ok "check passes with ADR present" -- sh "$LS" check 0002
 expect_ok "archive 0002 (forced)" -- sh "$LS" archive 0002 --force
 
-tdir3=$(sh "$LS" new "Selftest reject flow" --tier 1 | tail -n1)
+sh "$LS" new "Selftest reject flow" --tier 1 >/dev/null
 sh "$LS" phase 0003 plan >/dev/null 2>&1
 expect_ok "plan gate rejection" -- sh "$LS" signoff --gate plan --reviewer "Test Human" --reject --notes "wrong approach"
 ph=$(sh "$LS" status 0003 | grep '^phase:' | sed 's/^phase:[[:space:]]*//')
@@ -186,7 +186,7 @@ ph=$(sh "$LS" status 0003 | grep '^phase:' | sed 's/^phase:[[:space:]]*//')
 
 printf '== pure-sh mode ==\n'
 export LODESTAR_SKIP_PYTHON=1
-tdir4=$(sh "$LS" new "Pure sh task" --tier 1 | tail -n1)
+sh "$LS" new "Pure sh task" --tier 1 >/dev/null
 sh "$LS" phase 0004 plan >/dev/null 2>&1
 sh "$LS" signoff --gate plan --reviewer "Test Human" --task 0004 >/dev/null 2>&1
 sh "$LS" phase 0004 implement >/dev/null 2>&1

@@ -5,8 +5,8 @@
 
 set -eu
 
-SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-HARNESS_DIR=$(CDPATH= cd -- "$SELF_DIR/.." && pwd -P)
+SELF_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+HARNESS_DIR=$(CDPATH='' cd -- "$SELF_DIR/.." && pwd -P)
 TEMPLATE_DIR="$HARNESS_DIR/templates"
 HELPERS_DIR="$SELF_DIR/helpers"
 

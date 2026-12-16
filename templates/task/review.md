@@ -15,13 +15,13 @@ evidence go to Open questions instead.
 
 ## Deviations from plan
 
-- <divergence from approved proposal + one line why> 
+- <divergence from approved proposal + one line why>
 
 (Or: None.)
 
 ## Open questions
 
-- <what the evidence does not answer; recommended follow-up> 
+- <what the evidence does not answer; recommended follow-up>
 
 (Or: None.)
 
