@@ -847,6 +847,7 @@ lodestar — keep autonomous runs aligned to human intent
 
 Root discovery: nearest .lodestar/ upward from cwd, or LODESTAR_ROOT.
 
+  lodestar --version                print the running harness version
   lodestar init [<dir>]                 seed .lodestar/ + AGENTS.md pointer
                                           and vendor the contract markdown
                                           into .lodestar/contract/ (the
@@ -885,5 +886,6 @@ case ${1:-help} in
     signoff)  shift; cmd_signoff "$@" ;;
     archive)  shift; cmd_archive "$@" ;;
     help|-h|--help) usage ;;
+    version|-v|--version) printf '%s\n' "$(harness_version)" ;;
     *)        die "unknown command '$1' (see 'lodestar help')" ;;
 esac

@@ -32,6 +32,12 @@ scratch="$ST_WORK/repo"
 mkdir -p "$scratch"
 cd "$scratch" || exit 1
 
+printf '== CLI basics ==\n'
+expect_ok "--version" -- sh "$LS" --version
+vout=$(head -n1 "$ST_OUT")
+[ "$vout" = "$(head -n1 "$HARNESS_DIR/VERSION")" ] \
+    && ok "--version matches VERSION file" || bad "--version matches VERSION file (got '$vout')"
+
 printf '== init ==\n'
 expect_ok "init ." -- sh "$LS" init .
 [ -d ".lodestar/work" ] && ok ".lodestar/work created" || bad ".lodestar/work created"
