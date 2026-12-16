@@ -1,43 +1,57 @@
 # Onboarding
 
-How a consuming repo adopts lodestar. Two decisions up front, then wiring.
+How a consuming repo adopts lodestar: install the standalone CLI, then run
+`init` once from the repo root.
 
-## Decision 1: how the harness is vendored
+## Standalone install (default)
 
-| Method | When | Commands (from consuming repo root) |
-|---|---|---|
-| **Submodule** (default) | harness evolves independently; consumers pin versions | `git submodule add <url> vendor/lodestar` |
-| **Subtree** | team dislikes submodules; repo mirror-ability matters | `git subtree add --prefix=vendor/lodestar <url> main --squash` |
-| **Plain copy** | one-shot snapshot, fork-and-own | `git clone <url> vendor/lodestar && rm -rf vendor/lodestar/.git` |
+1. Install the CLI (the script only downloads a tarball and writes a
+   shim — read it first if you like, it is deliberately short):
 
-Updating a submodule: `git submodule update --remote vendor/lodestar`, bump
-in a PR — harness changes get reviewed like code.
+   ```sh
+   curl -fsSL https://github.com/DuckBoss/lodestar/raw/main/install.sh | sh
+   ```
 
-## Decision 2: agent tooling wiring
+   Env overrides: `LODESTAR_VERSION` (release to install, default `0.1`),
+   `LODESTAR_REPO` (GitHub slug), `LODESTAR_HOME` (default
+   `~/.local/share/lodestar`), `LODESTAR_BIN_DIR` (default
+   `~/.local/bin`), `LODESTAR_TARBALL` (install a local tarball instead
+   of downloading — used by the selftests). No shell-rc edits, no
+   telemetry, no auto-updates.
 
-lodestar's contract is markdown; every serious agent reads `AGENTS.md` when
-it starts. The pointer paragraph injected by `onboard` (below) is sufficient
-for most agents. For richer integration (native skill invocation), see
-[adapters/](../adapters/) — opencode and Claude Code get exact snippets;
-anything else gets the generic pattern.
+2. From the consuming repo root:
 
-## Wiring (one command)
-
-From the consuming repo root, with the harness vendored:
-
-```sh
-vendor/lodestar/scripts/lodestar onboard .
-```
+   ```sh
+   lodestar init .
+   ```
 
 This:
 
-1. Creates `.lodestar/state/counter` (starting at 0).
-2. Creates `.lodestar/work/` and `.lodestar/archive/`.
-3. Creates or appends the pointer block (see below) to `AGENTS.md` — and to
-   `CLAUDE.md` if one exists (Claude Code reads that name).
-4. Leaves git alone (`git add`/commit is yours to do).
+1. Creates `.lodestar/state/counter` (starting at 0), `.lodestar/work/`
+   and `.lodestar/archive/`.
+2. Stamps `.lodestar/state/harness_version` with the running CLI's
+   version.
+3. Copies the contract markdown (`AGENTS.md`, `docs/`, `skills/`,
+   `adapters/`) into `.lodestar/contract/` — versioned with your repo and
+   readable without the harness installed. (The harness's own repo is the
+   one exception: there `init` points at the live docs instead of copying.)
+4. Creates or refreshes the pointer block (see below) in `AGENTS.md` —
+   and in `CLAUDE.md` if one exists (Claude Code reads that name).
+5. Leaves git alone (`git add`/commit is yours to do).
 
-Idempotent: re-running refreshes the pointer block in place.
+The pointer targets `.lodestar/contract/` and the `lodestar` command on
+PATH, so the repo is self-describing for agents on any machine with the
+CLI installed.
+
+Idempotent: re-running refreshes the pointer block, the contract copy and
+the version stamp in place.
+
+### Version enforcement
+
+`lodestar check` compares the stamped version against the running CLI and
+emits an `FND:` finding on mismatch (newer install, older repo — or the
+reverse). Re-run `lodestar init .` to refresh the stamp. Repos initialized
+before stamps existed check as before; a missing stamp is never a finding.
 
 ### The pointer block
 
@@ -45,39 +59,58 @@ Idempotent: re-running refreshes the pointer block in place.
 ## Development harness: lodestar
 
 This repository uses the lodestar development harness
-(`vendor/lodestar/`). Before starting any non-trivial task (feature, fix,
-refactor, investigation), read and follow its contract:
+(`.lodestar/contract`). Before starting any non-trivial task (feature,
+fix, refactor, investigation), read and follow its contract:
 
-1. Create a task: `vendor/lodestar/scripts/lodestar new "<title>"`
-2. Read `vendor/lodestar/AGENTS.md` and the docs it references
+1. Create a task: `lodestar new "<title>"`
+2. Read `.lodestar/contract/AGENTS.md` and the docs it references
    (`docs/lifecycle.md`, `docs/evidence.md`, `docs/conventions.md`).
-3. Follow the lifecycle: propose → plan (human gate) → implement → verify →
-   review (human gate) → merge. Never claim completion without captured
+3. Follow the lifecycle: propose → plan (human gate) → implement → verify
+   → review (human gate) → merge. Never claim completion without captured
    evidence under the task's `evidence/` directory.
-4. Tier guidelines and gate rules: `vendor/lodestar/docs/lifecycle.md`.
+4. Tier guidelines and gate rules: `.lodestar/contract/docs/lifecycle.md`.
 
-Non-trivial means: anything beyond a mechanical change (see T0/T1/T2 in the
-lifecycle doc). When in doubt, create a task — the plan gate is cheap.
+Non-trivial means: anything beyond a mechanical change (see T0/T1/T2 in
+the lifecycle doc). When in doubt, create a task — the plan gate is cheap.
 ```
 
-Adjust the vendored path if you placed lodestar elsewhere. The authoritative
-copy of this block lives at `templates/consuming-repo/agents-pointer.md`.
+The authoritative template is `templates/consuming-repo/agents-pointer.md`;
+`init` fills the `@CLI@` and `@DOCS@` placeholders.
+
+## Vendored harness copies
+
+The CLI doesn't care where it runs from: a repo that carries the harness
+in-tree (submodule, subtree or plain copy) can run
+`vendor/lodestar/scripts/lodestar init .` and gets the same result — the
+contract is still vendored into `.lodestar/contract/` and the pointer still
+names the `lodestar` command, so put the vendored CLI on PATH (a shim or
+alias) for the pointer's commands to work verbatim. Fresh clones of a
+submodule-wired repo need `--recurse-submodules` or `vendor/lodestar/`
+arrives empty — one reason standalone install is the recommended path.
+
+## Agent tooling wiring
+
+lodestar's contract is markdown; every serious agent reads `AGENTS.md`
+when it starts. The pointer block injected by `init` is sufficient for
+most agents. For richer integration (native skill invocation), see
+[adapters/](../adapters/) — opencode and Claude Code get exact snippets;
+anything else gets the generic pattern.
 
 ## First task (smoke test)
 
-Immediately after onboarding, run the lifecycle once on something small:
+Immediately after init, run the lifecycle once on something small:
 
 ```sh
-vendor/lodestar/scripts/lodestar new "Smoke test the harness onboarding"
+lodestar new "Smoke test the harness onboarding"
 # fill proposal.md, sign the plan gate, make the trivial change,
-vendor/lodestar/scripts/lodestar capture --label smoke -- true
-vendor/lodestar/scripts/lodestar check
-vendor/lodestar/scripts/lodestar signoff --gate review --reviewer "<you>"
-vendor/lodestar/scripts/lodestar archive
+lodestar capture --label smoke -- true
+lodestar check
+lodestar signoff --gate review --reviewer "<you>"
+lodestar archive
 ```
 
-If every command behaved, the harness is wired correctly. Delete the task if
-it was pure smoke — or keep it as the repo's worked example.
+If every command behaved, the harness is wired correctly. Delete the task
+if it was pure smoke — or keep it as the repo's worked example.
 
 ## CI
 
@@ -85,14 +118,35 @@ There is nothing lodestar-specific required in CI. Recommended once a repo
 has several concurrent tasks:
 
 ```sh
-vendor/lodestar/scripts/lodestar check   # non-zero if any task is inconsistent
+lodestar check   # non-zero if any task is inconsistent
 ```
 
 Parseable findings (`FND` lines) make it easy to gate PRs that touch files
 under `.lodestar/work/` while leaving the gate decision itself to humans.
+In CI the version-stamp finding means the runner's installed CLI and the
+repo disagree — pin both.
+
+## Publishing a release (harness maintainers)
+
+`install.sh` downloads from GitHub Releases; a release needs a tarball
+with a top-level `lodestar/` directory containing `scripts/`, `templates/`,
+`docs/`, `skills/`, `adapters/`, `AGENTS.md`, `VERSION` and `LICENSE`:
+
+```sh
+ver=$(head -n1 VERSION)
+mkdir -p dist/lodestar
+cp -R scripts templates docs skills adapters AGENTS.md VERSION LICENSE README.md dist/lodestar/
+rm -rf dist/lodestar/scripts/helpers/__pycache__
+tar -C dist -czf "lodestar-$ver.tar.gz" lodestar
+# tag v$ver and attach lodestar-$ver.tar.gz to the GitHub release
+```
+
+The selftests exercise `install.sh` against a locally built tarball, so a
+broken layout fails `scripts/selftest.sh` before it fails users.
 
 ## Removing lodestar
 
-Delete the vendored path and the `.lodestar/` tree. Everything the harness
-wrote is plain files; there are no hooks, no daemons, no external state to
-unwind. Archived tasks remain fully readable markdown.
+Standalone: `rm -rf ~/.local/share/lodestar ~/.local/bin/lodestar`.
+Vendored: delete the vendored path. Either way, delete the `.lodestar/`
+tree (or keep the archive — it is plain readable markdown) and the
+pointer block. There are no hooks, no daemons, no external state.

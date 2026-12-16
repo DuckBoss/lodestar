@@ -51,13 +51,17 @@ are prose and captured output, not code in your project's language.
 ## Quickstart (consuming repo)
 
 ```sh
-git submodule add <lodestar-url> vendor/lodestar   # or subtree, or plain clone
-vendor/lodestar/scripts/lodestar onboard .         # seeds .lodestar/ + AGENTS.md pointer
-vendor/lodestar/scripts/lodestar new "Add retry backoff to API client"
-vendor/lodestar/scripts/lodestar status
+curl -fsSL https://github.com/DuckBoss/lodestar/raw/main/install.sh | sh  # install CLI
+lodestar init .                 # from your repo root: seeds .lodestar/ + contract + AGENTS.md pointer
+lodestar new "Add retry backoff to API client"
+lodestar status
 ```
 
-Then point your agent at the pointer paragraph that `onboard` injects into
+(The harness's own repo is the one exception: there `init` points at the
+live docs instead of copying them. Vendoring via submodule/subtree still
+works — see [docs/onboarding.md](docs/onboarding.md).)
+
+Then point your agent at the pointer paragraph that `init` injects into
 `AGENTS.md` / `CLAUDE.md`. From then on the agent is expected to use the
 lifecycle; `lodestar check` tells both of you when a task is not ready for
 its next gate.

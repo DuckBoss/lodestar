@@ -32,15 +32,75 @@ scratch="$ST_WORK/repo"
 mkdir -p "$scratch"
 cd "$scratch" || exit 1
 
-printf '== onboard ==\n'
-expect_ok "onboard ." -- sh "$LS" onboard .
+printf '== init ==\n'
+expect_ok "init ." -- sh "$LS" init .
 [ -d ".lodestar/work" ] && ok ".lodestar/work created" || bad ".lodestar/work created"
 [ -d ".lodestar/archive" ] && ok ".lodestar/archive created" || bad ".lodestar/archive created"
-grep -q "lodestar pointer block" AGENTS.md && ok "AGENTS.md pointer injected" || bad "AGENTS.md pointer injected"
-if sh "$LS" onboard . >/dev/null 2>&1; then
-    [ "$(grep -c '^<!-- lodestar pointer block' AGENTS.md)" = "1" ] \
-        && ok "re-onboard idempotent" || bad "re-onboard duplicates pointer"
+[ -f ".lodestar/state/harness_version" ] && ok "version stamp written" || bad "version stamp written"
+[ -f ".lodestar/contract/AGENTS.md" ] && ok "contract/AGENTS.md vendored" || bad "contract/AGENTS.md vendored"
+[ -d ".lodestar/contract/docs" ] && ok "contract/docs vendored" || bad "contract/docs vendored"
+[ -d ".lodestar/contract/skills" ] && ok "contract/skills vendored" || bad "contract/skills vendored"
+[ -d ".lodestar/contract/adapters" ] && ok "contract/adapters vendored" || bad "contract/adapters vendored"
+[ ! -e ".lodestar/contract/scripts" ] && ok "no scripts/ in contract" || bad "no scripts/ in contract"
+if grep -q 'lodestar pointer block' .lodestar/contract/AGENTS.md; then
+    bad "contract copy carries no pointer block"
+else
+    ok "contract copy carries no pointer block"
 fi
+grep -q "lodestar pointer block" AGENTS.md && ok "AGENTS.md pointer injected" || bad "AGENTS.md pointer injected"
+grep -q '.lodestar/contract' AGENTS.md && ok "pointer targets .lodestar/contract" || bad "pointer targets .lodestar/contract"
+grep -q '1. Create a task: `lodestar new' AGENTS.md && ok "pointer names PATH CLI" || bad "pointer names PATH CLI"
+cp AGENTS.md "$ST_WORK/agents.before"
+sh "$LS" init . >/dev/null 2>&1
+cmp -s AGENTS.md "$ST_WORK/agents.before" && ok "re-init idempotent" || bad "re-init idempotent"
+printf '0.0-dirty\n' > .lodestar/state/harness_version
+expect_fail "check fails on version mismatch" -- sh "$LS" check
+sh "$LS" check >"$ST_OUT" 2>&1 || true
+grep -q 'FND: harness version mismatch' "$ST_OUT" && ok "mismatch finding emitted" || bad "mismatch finding emitted"
+sh "$LS" init . >/dev/null 2>&1
+expect_ok "check clean after re-init" -- sh "$LS" check
+if sh "$LS" init --vendor-docs . >/dev/null 2>&1; then
+    bad "--vendor-docs rejected (no longer an option)"
+else
+    ok "--vendor-docs rejected (no longer an option)"
+fi
+cd "$scratch" || exit 1
+
+printf '== install.sh (local tarball) ==\n'
+dist="$ST_WORK/dist"
+mkdir -p "$dist/lodestar"
+cp -R "$HARNESS_DIR/scripts" "$HARNESS_DIR/templates" "$HARNESS_DIR/docs" \
+      "$HARNESS_DIR/skills" "$HARNESS_DIR/adapters" \
+      "$HARNESS_DIR/AGENTS.md" "$HARNESS_DIR/VERSION" "$HARNESS_DIR/LICENSE" \
+      "$HARNESS_DIR/README.md" "$dist/lodestar/"
+rm -rf "$dist/lodestar/scripts/helpers/__pycache__"
+tar -C "$dist" -czf "$ST_WORK/lodestar-test.tar.gz" lodestar
+shome="$ST_WORK/fake-home"
+mkdir -p "$shome"
+env HOME="$shome" LODESTAR_TARBALL="$ST_WORK/lodestar-test.tar.gz" \
+    sh "$HARNESS_DIR/install.sh" >"$ST_OUT" 2>&1 \
+    && ok "install.sh against local tarball" \
+    || { bad "install.sh against local tarball"; sed 's/^/        /' "$ST_OUT"; }
+[ -f "$shome/.local/share/lodestar/scripts/lodestar" ] && ok "CLI extracted" || bad "CLI extracted"
+[ -f "$shome/.local/share/lodestar/VERSION" ] && ok "VERSION extracted" || bad "VERSION extracted"
+[ -x "$shome/.local/bin/lodestar" ] && ok "shim installed executable" || bad "shim installed executable"
+instrepo="$ST_WORK/installed-repo"
+mkdir -p "$instrepo"
+cd "$instrepo" || exit 1
+env HOME="$shome" "$shome/.local/bin/lodestar" init . >"$ST_OUT" 2>&1 \
+    && ok "installed CLI inits a repo" \
+    || { bad "installed CLI inits a repo"; sed 's/^/        /' "$ST_OUT"; }
+[ -f ".lodestar/state/harness_version" ] && ok "installed CLI stamps version" || bad "installed CLI stamps version"
+[ -d ".lodestar/contract/docs" ] && ok "installed CLI vendors contract" || bad "installed CLI vendors contract"
+
+# self-mode: init inside the harness tree itself points at live docs, no copy
+instdir="$shome/.local/share/lodestar"
+env HOME="$shome" "$shome/.local/bin/lodestar" init "$instdir" >"$ST_OUT" 2>&1 \
+    && ok "init on harness tree itself (self mode)" \
+    || { bad "init on harness tree itself (self mode)"; sed 's/^/        /' "$ST_OUT"; }
+[ ! -e "$instdir/.lodestar/contract" ] && ok "self mode: no contract copy" || bad "self mode: no contract copy"
+grep -q '(`.`)' "$instdir/AGENTS.md" && ok "self mode: pointer targets live docs" || bad "self mode: pointer targets live docs"
+cd "$scratch" || exit 1
 
 printf '== task lifecycle (tier 1, default helpers) ==\n'
 tdir=$(sh "$LS" new "Selftest demo task" --type task --tier 1 | tail -n1)
@@ -110,6 +170,15 @@ sh "$LS" phase 0004 review >/dev/null 2>&1
 sh "$LS" signoff --gate review --reviewer "Test Human" --task 0004 >/dev/null 2>&1
 sh "$LS" phase 0004 merge >/dev/null 2>&1
 expect_ok "sh-mode check (merged)" -- sh "$LS" check 0004
+prepo="$ST_WORK/init-pure-sh"
+mkdir -p "$prepo"
+cd "$prepo" || exit 1
+expect_ok "sh-mode: init ." -- sh "$LS" init .
+[ -f ".lodestar/state/harness_version" ] && ok "sh-mode: stamp written" || bad "sh-mode: stamp written"
+expect_ok "sh-mode: check clean (no tasks)" -- sh "$LS" check
+printf '0.0-dirty\n' > .lodestar/state/harness_version
+expect_fail "sh-mode: check flags version mismatch" -- sh "$LS" check
+cd "$scratch" || exit 1
 unset LODESTAR_SKIP_PYTHON
 
 printf '== example repo fixture ==\n'

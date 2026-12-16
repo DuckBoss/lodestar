@@ -27,6 +27,15 @@ have_python() {
     [ "${LODESTAR_SKIP_PYTHON:-0}" != "1" ] && command -v python3 >/dev/null 2>&1
 }
 
+# version of the running harness (VERSION file at the harness root)
+harness_version() {
+    if [ -f "$HARNESS_DIR/VERSION" ]; then
+        head -n1 "$HARNESS_DIR/VERSION"
+    else
+        printf 'unknown\n'
+    fi
+}
+
 slugify() {
     printf '%s' "$1" \
         | tr '[:upper:]' '[:lower:]' \
@@ -82,7 +91,7 @@ find_root() {
 }
 
 root_or_die() {
-    find_root || die "no .lodestar/ found (searching upward). Run 'lodestar onboard <repo-root>' first, or set LODESTAR_ROOT."
+    find_root || die "no .lodestar/ found (searching upward). Run 'lodestar init .' first, or set LODESTAR_ROOT."
 }
 
 # find_task_dir <root> <id-or-slug-prefix> → prints the task dir
@@ -168,10 +177,13 @@ phase_num() {
     esac
 }
 
-# ------------------------------------------------------------------- onboard ---
+# ---------------------------------------------------------------------- init ---
 
-cmd_onboard() {
-    [ $# -ge 1 ] || die "usage: lodestar onboard <repo-root>"
+# do_init <repo-root> — init core: .lodestar tree, version stamp, contract
+# copy, pointer block. The contract markdown is always vendored into
+# .lodestar/contract/ so the repo is self-describing; the only exception is
+# the harness's own repo, where the contract already lives in-tree.
+do_init() {
     ob_root=$(cd "$1" && pwd -P) || die "cannot enter '$1'"
     [ -d "$ob_root/.git" ] || warn "note: '$ob_root' is not a git repository (continuing)"
 
@@ -179,20 +191,34 @@ cmd_onboard() {
     ob_counter="$ob_root/.lodestar/state/counter"
     [ -f "$ob_counter" ] || printf '0\n' > "$ob_counter"
 
-    # repo-relative path to the harness
-    if command -v python3 >/dev/null 2>&1; then
-        ob_rel=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' \
-                 "$HARNESS_DIR" "$ob_root" 2>/dev/null) || ob_rel="$HARNESS_DIR"
+    # version stamp: which harness built this .lodestar/ (re-run refreshes)
+    printf '%s\n' "$(harness_version)" > "$ob_root/.lodestar/state/harness_version"
+
+    if [ "$ob_root" = "$HARNESS_DIR" ]; then
+        # harness's own repo: the contract is the live tree — no copy
+        ob_docs="."
+        ob_cli="./scripts/lodestar"
     else
-        case "$HARNESS_DIR" in
-            "$ob_root"/*) ob_rel=${HARNESS_DIR#"$ob_root"/} ;;
-            *)            ob_rel="$HARNESS_DIR" ;;
-        esac
+        # vendor the contract markdown into the repo; pointer targets it
+        # and names the CLI by command (assumes the shim is on PATH)
+        ob_dst="$ob_root/.lodestar/contract"
+        rm -rf "$ob_dst"
+        mkdir -p "$ob_dst"
+        # the harness's own AGENTS.md carries its own pointer block —
+        # strip it so consumers don't inherit a foreign pointer
+        awk '/<!-- lodestar pointer block/ { skipping = 1 }
+             skipping && /\/lodestar pointer block -->/ { skipping = 0; next }
+             !skipping { print }' \
+            "$HARNESS_DIR/AGENTS.md" > "$ob_dst/AGENTS.md"
+        cp -R "$HARNESS_DIR/docs" "$HARNESS_DIR/skills" "$HARNESS_DIR/adapters" "$ob_dst/"
+        ob_docs=".lodestar/contract"
+        ob_cli="lodestar"
     fi
 
     ob_ptr=$(mktemp) || die "mktemp failed"
-    ob_rel=$(esc_sed "$ob_rel")
-    sed "s|vendor/lodestar/|$ob_rel/|g" "$TEMPLATE_DIR/consuming-repo/agents-pointer.md" > "$ob_ptr"
+    sed -e "s|@CLI@|$(esc_sed "$ob_cli")|g" \
+        -e "s|@DOCS@|$(esc_sed "$ob_docs")|g" \
+        "$TEMPLATE_DIR/consuming-repo/agents-pointer.md" > "$ob_ptr"
     ob_block=$(cat "$ob_ptr"); rm -f "$ob_ptr"
 
     ob_inject() { # <file>
@@ -217,10 +243,26 @@ cmd_onboard() {
     ob_inject "$ob_root/AGENTS.md"
     if [ -f "$ob_root/CLAUDE.md" ]; then ob_inject "$ob_root/CLAUDE.md"; fi
 
-    info "onboarded:      $ob_root"
-    info "harness path:   $ob_rel"
-    info "tasks in:       $ob_root/.lodestar/work/"
-    info "next:           'lodestar new \"<title>\"'; agents read AGENTS.md"
+    info "initialized:     $ob_root"
+    info "harness version: $(harness_version)"
+    info "contract docs:   $ob_docs"
+    info "CLI entry:       $ob_cli"
+    info "tasks in:        $ob_root/.lodestar/work/"
+    info "next:            'lodestar new \"<title>\"'; agents read AGENTS.md"
+}
+
+cmd_init() {
+    init_target=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --*)          die "init: unknown option '$1'" ;;
+            *)
+                [ -z "$init_target" ] || die "init: unexpected argument '$1'"
+                init_target=$1; shift ;;
+        esac
+    done
+    [ -n "$init_target" ] || init_target=.
+    do_init "$init_target"
 }
 
 # ---------------------------------------------------------------------- new ---
@@ -430,6 +472,20 @@ check_one() { # <task_dir>
 cmd_check() {
     LODESTAR_ROOT=$(root_or_die)
     total=0
+
+    # repo-level: harness version stamp (only checked when a stamp exists,
+    # so repos initialized before stamps — and the demo fixture — stay clean)
+    ck_stamp="$LODESTAR_ROOT/.lodestar/state/harness_version"
+    if [ -f "$ck_stamp" ]; then
+        ck_stamped=$(head -n1 "$ck_stamp")
+        ck_running=$(harness_version)
+        if [ "$ck_stamped" != "$ck_running" ]; then
+            printf 'FND: harness version mismatch: .lodestar stamped %s, running CLI %s — re-run "lodestar init ." to refresh\n' \
+                "${ck_stamped:-<empty>}" "$ck_running"
+            total=$((total + 1))
+        fi
+    fi
+
     if [ $# -ge 1 ]; then
         tdir=$(find_task_dir "$LODESTAR_ROOT" "$1") || die "no task matching '$1'"
         check_one "$tdir"
@@ -791,7 +847,11 @@ lodestar — keep autonomous runs aligned to human intent
 
 Root discovery: nearest .lodestar/ upward from cwd, or LODESTAR_ROOT.
 
-  lodestar onboard <repo-root>          seed .lodestar/ + AGENTS.md pointer
+  lodestar init [<dir>]                 seed .lodestar/ + AGENTS.md pointer
+                                          and vendor the contract markdown
+                                          into .lodestar/contract/ (the
+                                          harness's own repo points at its
+                                          live docs instead)
   lodestar new "<title>" [--type task|bug|investigation] [--tier 0|1|2]
   lodestar status [id]                  list tasks / show one task's state
   lodestar check [id]                   validate task(s) against phase+tier
@@ -815,7 +875,7 @@ EOF
 # ---------------------------------------------------------------------- main ---
 
 case ${1:-help} in
-    onboard)  shift; cmd_onboard "$@" ;;
+    init)     shift; cmd_init "$@" ;;
     new)      shift; cmd_new "$@" ;;
     status)   shift; cmd_status "$@" ;;
     check)    shift; cmd_check "$@" ;;

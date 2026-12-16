@@ -16,9 +16,10 @@ implements; when docs and code disagree, code wins, and this file gets fixed.
         └── 0003-fix-locale-greeting/
 ```
 
-- Notification of vendored harness path is not standardized: the repo's
-  `AGENTS.md` pointer states where lodestar lives (e.g.
-  `vendor/lodestar/`); the CLI finds the `.lodestar/` root by searching
+- The harness location is not standardized: the repo's `AGENTS.md` pointer
+  states where the contract lives (`.lodestar/contract/` after
+  `lodestar init` — or the live tree in the harness's own repo); the CLI
+  finds the `.lodestar/` root by searching
   upward from the working directory, or honors `LODESTAR_ROOT`.
 - Only `.lodestar/` is harness-owned inside the consuming repo. Everything
   else in the consuming repo belongs to its project.
