@@ -2,17 +2,23 @@
 # lodestar installer — https://github.com/DuckBoss/lodestar
 #
 # What this does (nothing else):
-#   - downloads a release tarball from GitHub (or uses LODESTAR_TARBALL)
+#   - downloads a release tarball (and its .sha256sum) from GitHub — or
+#     uses LODESTAR_TARBALL
+#   - verifies the tarball against the checksum before extracting anything
 #   - extracts it to LODESTAR_HOME (default ~/.local/share/lodestar)
 #   - writes an exec shim to LODESTAR_BIN_DIR/lodestar (default ~/.local/bin)
 # It edits no shell rc files, runs nothing post-install, sends no telemetry.
 #
 # Env overrides:
-#   LODESTAR_VERSION  release to install (default 0.1.0)
+#   LODESTAR_VERSION  release to install (default 0.1.0; releases are
+#                     tagged X.Y.Z — no "v" prefix)
 #   LODESTAR_REPO     GitHub slug (default DuckBoss/lodestar)
 #   LODESTAR_HOME     install dir (default ~/.local/share/lodestar)
 #   LODESTAR_BIN_DIR  shim dir (default ~/.local/bin)
-#   LODESTAR_TARBALL  install this local tarball instead of downloading
+#   LODESTAR_TARBALL  install this local tarball instead of downloading;
+#                     if a sibling <tarball>.sha256sum exists it is verified
+#                     (same filename inside); without it, verification is
+#                     skipped with a note — a developer escape hatch
 #
 # You should read this script before piping it to sh — never trust a
 # curl-installer blindly. It is deliberately short enough to read.
@@ -29,21 +35,41 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
 tmp=$(mktemp -d) || die "mktemp failed"
 trap 'rm -rf "$tmp"' EXIT
-tball="$tmp/lodestar.tar.gz"
 
 if [ -n "$LODESTAR_TARBALL" ]; then
     [ -f "$LODESTAR_TARBALL" ] || die "LODESTAR_TARBALL not found: $LODESTAR_TARBALL"
-    cp "$LODESTAR_TARBALL" "$tball"
+    if [ -f "$LODESTAR_TARBALL.sha256sum" ]; then
+        command -v sha256sum >/dev/null 2>&1 \
+            || die "need sha256sum to verify $LODESTAR_TARBALL.sha256sum"
+        (cd "$(dirname "$LODESTAR_TARBALL")" \
+            && sha256sum -c "$(basename "$LODESTAR_TARBALL").sha256sum") \
+            || die "checksum verification failed for $LODESTAR_TARBALL — not installing"
+        echo "install: checksum verified: $LODESTAR_TARBALL"
+    else
+        echo "install: note: no $LODESTAR_TARBALL.sha256sum next to the tarball — skipping verification"
+    fi
+    tball="$LODESTAR_TARBALL"
 else
-    url="https://github.com/$LODESTAR_REPO/releases/download/v$LODESTAR_VERSION/lodestar-$LODESTAR_VERSION.tar.gz"
+    # releases are tagged X.Y.Z (no "v" prefix); each release carries the
+    # tarball and its .sha256sum side by side
+    tname="lodestar-$LODESTAR_VERSION.tar.gz"
+    tball="$tmp/$tname"
+    url="https://github.com/$LODESTAR_REPO/releases/download/$LODESTAR_VERSION/$tname"
     echo "install: downloading $url"
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL "$url" -o "$tball" || die "download failed: $url"
+        fetch() { curl -fsSL "$1" -o "$2"; }
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO "$tball" "$url" || die "download failed: $url"
+        fetch() { wget -qO "$2" "$1"; }
     else
         die "need curl or wget to download $url (or set LODESTAR_TARBALL)"
     fi
+    fetch "$url" "$tball" || die "download failed: $url"
+    fetch "$url.sha256sum" "$tball.sha256sum" || die "download failed: $url.sha256sum"
+    command -v sha256sum >/dev/null 2>&1 \
+        || die "need sha256sum to verify the download"
+    (cd "$tmp" && sha256sum -c "$tname.sha256sum") \
+        || die "checksum verification failed for $tname — not installing"
+    echo "install: checksum verified"
 fi
 
 # tarball layout: top-level lodestar/ directory

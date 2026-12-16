@@ -75,12 +75,14 @@ cp -R "$HARNESS_DIR/scripts" "$HARNESS_DIR/templates" "$HARNESS_DIR/docs" \
       "$HARNESS_DIR/README.md" "$dist/lodestar/"
 rm -rf "$dist/lodestar/scripts/helpers/__pycache__"
 tar -C "$dist" -czf "$ST_WORK/lodestar-test.tar.gz" lodestar
+(cd "$ST_WORK" && sha256sum lodestar-test.tar.gz > lodestar-test.tar.gz.sha256sum)
 shome="$ST_WORK/fake-home"
 mkdir -p "$shome"
 env HOME="$shome" LODESTAR_TARBALL="$ST_WORK/lodestar-test.tar.gz" \
     sh "$HARNESS_DIR/install.sh" >"$ST_OUT" 2>&1 \
     && ok "install.sh against local tarball" \
     || { bad "install.sh against local tarball"; sed 's/^/        /' "$ST_OUT"; }
+grep -q 'install: checksum verified' "$ST_OUT" && ok "install verifies checksum" || bad "install verifies checksum"
 [ -f "$shome/.local/share/lodestar/scripts/lodestar" ] && ok "CLI extracted" || bad "CLI extracted"
 [ -f "$shome/.local/share/lodestar/VERSION" ] && ok "VERSION extracted" || bad "VERSION extracted"
 [ -x "$shome/.local/bin/lodestar" ] && ok "shim installed executable" || bad "shim installed executable"
@@ -100,6 +102,21 @@ env HOME="$shome" "$shome/.local/bin/lodestar" init "$instdir" >"$ST_OUT" 2>&1 \
     || { bad "init on harness tree itself (self mode)"; sed 's/^/        /' "$ST_OUT"; }
 [ ! -e "$instdir/.lodestar/contract" ] && ok "self mode: no contract copy" || bad "self mode: no contract copy"
 grep -q '(`.`)' "$instdir/AGENTS.md" && ok "self mode: pointer targets live docs" || bad "self mode: pointer targets live docs"
+
+# tampered checksum must abort the install before anything is extracted
+shome2="$ST_WORK/fake-home-bad"
+mkdir -p "$shome2"
+printf '%s  %s\n' \
+    0000000000000000000000000000000000000000000000000000000000000000 \
+    lodestar-test.tar.gz > "$ST_WORK/lodestar-test.tar.gz.sha256sum"
+if env HOME="$shome2" LODESTAR_TARBALL="$ST_WORK/lodestar-test.tar.gz" \
+       sh "$HARNESS_DIR/install.sh" >"$ST_OUT" 2>&1; then
+    bad "install.sh rejects tampered checksum"
+else
+    ok "install.sh rejects tampered checksum"
+fi
+[ ! -e "$shome2/.local/share/lodestar" ] && ok "tampered: nothing installed" || bad "tampered: nothing installed"
+grep -q 'checksum verification failed' "$ST_OUT" && ok "tampered: failure reason printed" || bad "tampered: failure reason printed"
 cd "$scratch" || exit 1
 
 printf '== task lifecycle (tier 1, default helpers) ==\n'
@@ -110,6 +127,15 @@ expect_ok "propose → plan" -- sh "$LS" phase 0001 plan
 expect_fail "plan → implement blocked before signoff" -- sh "$LS" phase 0001 implement
 expect_fail "signoff without reviewer rejected" -- sh "$LS" signoff --gate plan
 expect_ok "plan gate signed" -- sh "$LS" signoff --gate plan --reviewer "Test Human" --notes "selftest"
+# regression: a proposal.md missing its gate block must fail signoff with a
+# clean error, not an unbound-variable crash (g: unbound variable, once)
+cp "$tdir/proposal.md" "$ST_WORK/proposal.gateblock"
+sed -i '/<!-- lodestar:gate:plan -->/,/\/lodestar:gate:plan -->/d' "$tdir/proposal.md"
+expect_fail "signoff fails when gate block missing" -- sh "$LS" signoff --gate plan --reviewer "Test Human"
+sh "$LS" signoff --gate plan --reviewer "Test Human" >"$ST_OUT" 2>&1 || true
+grep -q "block found in" "$ST_OUT" && ok "missing-block error is clean" || bad "missing-block error is clean"
+grep -q "unbound variable" "$ST_OUT" && bad "missing-block error must not crash" || ok "missing-block error must not crash"
+mv "$ST_WORK/proposal.gateblock" "$tdir/proposal.md"
 expect_ok "plan → implement after signoff" -- sh "$LS" phase 0001 implement
 
 expect_fail "implement → verify blocked without evidence" -- sh "$LS" phase 0001 verify

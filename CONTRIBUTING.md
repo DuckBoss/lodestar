@@ -35,7 +35,7 @@ locally built tarball.
 ## Making release tarballs
 
 ```sh
-make dist    # → dist/lodestar-<version>.tar.gz (+ sha256)
+make dist    # → dist/lodestar-<version>.tar.gz + .sha256sum sidecar
 make clean   # remove dist/
 ```
 
@@ -49,7 +49,7 @@ reaches a shell command. The tarball layout is a contract: a top-level
 packaged in the tarball.
 
 Test a tarball the way the selftest does — install it into a throwaway
-`HOME`:
+`HOME` (the sibling `.sha256sum` is picked up and verified automatically):
 
 ```sh
 make dist
@@ -59,10 +59,12 @@ env HOME="$tmp" LODESTAR_TARBALL="$PWD/dist/lodestar-$(head -n1 VERSION).tar.gz"
 "$tmp/.local/bin/lodestar" --help
 ```
 
-When publishing a release: tag `v<version>`, attach the tarball to the
+When publishing a release: tag `<version>` (bare `X.Y.Z`, no `v` prefix),
+attach **both** `lodestar-<version>.tar.gz` and its `.sha256sum` to the
 GitHub release, and make sure `install.sh`'s `LODESTAR_VERSION` default
 matches the tag (see [docs/onboarding.md](docs/onboarding.md),
-"Publishing a release").
+"Publishing a release"). The installer downloads both assets and runs
+`sha256sum -c` before extracting anything.
 
 ## The contribution contract
 

@@ -128,18 +128,24 @@ repo disagree — pin both.
 
 ## Publishing a release (harness maintainers)
 
-`install.sh` downloads from GitHub Releases; a release needs a tarball
-with a top-level `lodestar/` directory containing `scripts/`, `templates/`,
-`docs/`, `skills/`, `adapters/`, `AGENTS.md`, `VERSION` and `LICENSE`:
+`install.sh` downloads from GitHub Releases and verifies the tarball
+against its checksum before extracting; a release needs **two assets**,
+tagged `X.Y.Z` (no `v` prefix): the tarball and its `.sha256sum` sidecar.
+The tarball has a top-level `lodestar/` directory containing `scripts/`,
+`templates/`, `docs/`, `skills/`, `adapters/`, `AGENTS.md`, `VERSION` and
+`LICENSE`:
 
 ```sh
-make dist    # → dist/lodestar-<version>.tar.gz (version read from VERSION)
-# tag v<version> and attach the tarball to the GitHub release
+make dist    # → dist/lodestar-<version>.tar.gz + .sha256sum sidecar
+# tag <version> (bare X.Y.Z) and attach BOTH files to the GitHub release:
+#   lodestar-<version>.tar.gz
+#   lodestar-<version>.tar.gz.sha256sum
 ```
 
 `make clean` removes `dist/` (gitignored). The selftests exercise
-`install.sh` against a locally built tarball, so a
-broken layout fails `scripts/selftest.sh` before it fails users.
+`install.sh` against a locally built tarball and checksum — including a
+tampered-checksum rejection — so a broken layout or checksum fails
+`scripts/selftest.sh` before it fails users.
 
 ## Removing lodestar
 

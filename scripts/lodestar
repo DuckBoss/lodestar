@@ -773,7 +773,7 @@ cmd_signoff() {
     ' "$gf" > "$tmp" && ok=1
     if [ "$ok" -ne 1 ]; then
         rm -f "$tmp"
-        die "no '<!-- $g -->' block found in $gf"
+        die "no '<!-- lodestar:gate:$gate -->' block found in $gf"
     fi
     mv "$tmp" "$gf"
 

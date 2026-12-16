@@ -1,12 +1,14 @@
 # lodestar release tarball builder.
 #
-#   make dist    — build dist/lodestar-<version>.tar.gz (the release artifact)
+#   make dist    — build dist/lodestar-<version>.tar.gz plus its
+#                  .sha256sum sidecar (the release artifacts)
 #   make clean   — remove dist/
 #
 # The tarball layout is a contract: install.sh extracts it expecting a
-# top-level lodestar/ directory. scripts/selftest.sh validates the layout
-# by installing a locally built tarball, so a broken layout fails the
-# selftest before it fails users.
+# top-level lodestar/ directory, and downloads the .sha256sum sidecar to
+# verify the tarball before extracting. scripts/selftest.sh validates both
+# by installing a locally built tarball, so a broken layout or checksum
+# fails the selftest before it fails users.
 
 # Release version: first line of the VERSION file. Validated to look like
 # X.Y.Z before any recipe runs — VERSION is substituted textually into
@@ -35,8 +37,10 @@ dist:
 	cp -R $(PAYLOAD) $(STAGE)/
 	rm -rf $(STAGE)/scripts/helpers/__pycache__
 	tar -C $(DIST) -czf $(TARBALL) lodestar
+	# bare filename inside so sha256sum -c works wherever both files sit
+	cd $(DIST) && sha256sum lodestar-$(VERSION).tar.gz > lodestar-$(VERSION).tar.gz.sha256sum
 	@echo "built $(TARBALL)"
-	sha256sum $(TARBALL)
+	@echo "      $(TARBALL).sha256sum"
 
 clean:
 	rm -rf $(DIST)
